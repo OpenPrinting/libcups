@@ -6979,7 +6979,7 @@ be used - compressed and PWG output is generally 25-50% smaller but adds a
 <h4 class="returnvalue">Return Value</h4>
 <p class="description"><code>true</code> on success, <code>false</code> on failure</p>
 <h3 class="function"><a id="cupsRasterReadPixels">cupsRasterReadPixels</a></h3>
-<p class="description">Read raster pixels.</p>
+<p class="description">Read a line of raster pixels.</p>
 <p class="code">
 <span class="reserved">unsigned</span> cupsRasterReadPixels(<a href="#cups_raster_t">cups_raster_t</a> *r, <span class="reserved">unsigned</span> <span class="reserved">char</span> *p, <span class="reserved">unsigned</span> len);</p>
 <h4 class="parameters">Parameters</h4>
@@ -6994,9 +6994,9 @@ be used - compressed and PWG output is generally 25-50% smaller but adds a
 <h4 class="returnvalue">Return Value</h4>
 <p class="description">Number of bytes read</p>
 <h4 class="discussion">Discussion</h4>
-<p class="discussion">For best performance, filters should read one or more whole lines.
-The &quot;cupsBytesPerLine&quot; value from the page header can be used to allocate
-the line buffer and as the number of bytes to read.</p>
+<p class="discussion">This function reads a single line of raster pixels from the stream &quot;r&quot;.  The
+buffer pointed by &quot;p&quot; and the length specified by &quot;len&quot; must use the line
+length from the <code>cupsBytesPerLine</code> member of the current page header.</p>
 <h3 class="function"><a id="cupsRasterWriteHeader">cupsRasterWriteHeader</a></h3>
 <p class="description">Write a raster page header.</p>
 <p class="code">
@@ -7011,7 +7011,7 @@ the line buffer and as the number of bytes to read.</p>
 <h4 class="returnvalue">Return Value</h4>
 <p class="description"><code>true</code> on success, <code>false</code> on failure</p>
 <h3 class="function"><a id="cupsRasterWritePixels">cupsRasterWritePixels</a></h3>
-<p class="description">Write raster pixels.</p>
+<p class="description">Write a line of raster pixels.</p>
 <p class="code">
 <span class="reserved">unsigned</span> cupsRasterWritePixels(<a href="#cups_raster_t">cups_raster_t</a> *r, <span class="reserved">unsigned</span> <span class="reserved">char</span> *p, <span class="reserved">unsigned</span> len);</p>
 <h4 class="parameters">Parameters</h4>
@@ -7026,9 +7026,9 @@ the line buffer and as the number of bytes to read.</p>
 <h4 class="returnvalue">Return Value</h4>
 <p class="description">Number of bytes written</p>
 <h4 class="discussion">Discussion</h4>
-<p class="discussion">For best performance, filters should write one or more whole lines.
-The &quot;cupsBytesPerLine&quot; value from the page header can be used to allocate
-the line buffer and as the number of bytes to write.</p>
+<p class="discussion">This function writes a single line of raster pixels to the stream &quot;r&quot;.  The
+buffer pointed by &quot;p&quot; and the length specified by &quot;len&quot; must use the line
+length from the <code>cupsBytesPerLine</code> member of the current page header.</p>
 <h3 class="function"><a id="cupsReadResponseData">cupsReadResponseData</a></h3>
 <p class="description">Read additional data after the IPP response.</p>
 <p class="code">
@@ -11060,12 +11060,13 @@ the <a href="#ippNew"><code>ippNew</code></a>, <a href="#ippNewRequest"><code>ip
 The &quot;attr&quot; argument may be modified as a result of setting the value.<br>
 <br>
 Integer (<code>IPP_TAG_INTEGER</code>) values can be promoted to rangeOfInteger
-(<code>IPP_TAG_RANGE</code>) values, the various string tags can be promoted to name
-(<code>IPP_TAG_NAME</code>) or nameWithLanguage (<code>IPP_TAG_NAMELANG</code>) values, text
-(<code>IPP_TAG_TEXT</code>) values can be promoted to textWithLanguage
-(<code>IPP_TAG_TEXTLANG</code>) values, and all values can be demoted to the various
-out-of-band value tags such as no-value (<code>IPP_TAG_NOVALUE</code>). All other
-changes will be rejected.<br>
+(<code>IPP_TAG_RANGE</code>) values, keyword (<code>IPP_TAG_KEYWORD</code>) values can be promoted
+to name (<code>IPP_TAG_NAME</code>) or nameWithLanguage (<code>IPP_TAG_NAMELANG</code>) values,
+name (<code>IPP_TAG_NAME</code>) values can be promoted to nameWithLanguage
+(<code>IPP_TAG_NAMELANG</code>) values, text (<code>IPP_TAG_TEXT</code>) values can be promoted to
+textWithLanguage (<code>IPP_TAG_TEXTLANG</code>) values, and all values can be demoted
+to the various out-of-band value tags such as no-value (<code>IPP_TAG_NOVALUE</code>).
+All other changes will be rejected.<br>
 <br>
 Promoting a string attribute to nameWithLanguage or textWithLanguage adds the
 language code in the &quot;attributes-natural-language&quot; attribute or, if not
