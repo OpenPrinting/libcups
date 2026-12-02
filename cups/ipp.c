@@ -1772,8 +1772,10 @@ ippDeleteAttribute(
     // later iteration or value changes don't reference freed memory...
     if (ipp->current == attr)
       ipp->current = prev;
+
     if (ipp->prev == attr)
       ipp->prev = NULL;
+
     for (i = 0; i < _IPP_MAX_FIND; i ++)
     {
       if (ipp->fstack[i].attr == attr)

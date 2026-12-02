@@ -39,6 +39,8 @@ v3.0.5 - 2026-11-27
 - Fixed potential spool directory issues in `ippeveprinter` (Issue #231)
 - Fixed certificate memory leak in OpenSSL code (Issue #233)
 - Fixed SYSTEM crypto options for GNU TLS (Issue #234)
+- Fixed an issue when deleting an attribute while iterating over the attributes
+  in a message (Issue #237)
 - Fixed a memory leak on HTTP connections if the content coding for the current
   request or response is interrupted.
 
