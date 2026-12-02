@@ -875,6 +875,44 @@ main(int  argc,				// I - Number of command-line arguments
 
     ippDelete(request);
 
+    // Make sure deleting the attribute returned during iteration doesn't leave
+    // a dangling "find" pointer that causes a use-after-free on the next call...
+    {
+      ipp_t		*iter;		// Iteration test message
+      ipp_attribute_t	*cur,		// Current attribute
+			*nextattr;	// Next attribute
+
+      iter = ippNew();
+      ippAddString(iter, IPP_TAG_OPERATION, IPP_TAG_CHARSET, "attributes-charset", NULL, "utf-8");
+      ippAddString(iter, IPP_TAG_OPERATION, IPP_TAG_LANGUAGE, "attributes-natural-language", NULL, "en");
+      ippAddString(iter, IPP_TAG_OPERATION, IPP_TAG_KEYWORD, "victim", NULL, "v");
+      ippAddString(iter, IPP_TAG_OPERATION, IPP_TAG_KEYWORD, "sentinel", NULL, "s");
+
+      testBegin("ippDeleteAttribute() during iteration");
+      ippGetFirstAttribute(iter);		// attributes-charset
+      ippGetNextAttribute(iter);		// attributes-natural-language
+      cur = ippGetNextAttribute(iter);		// victim
+      ippDeleteAttribute(iter, cur);		// free victim; must not dangle
+      nextattr = ippGetNextAttribute(iter);	// reads the find pointer
+
+      if (!nextattr || !ippGetName(nextattr) || strcmp(ippGetName(nextattr), "sentinel"))
+      {
+        testEndMessage(false, "got '%s', expected 'sentinel'", nextattr ? ippGetName(nextattr) : "(null)");
+        status = 1;
+      }
+      else if (ippGetNextAttribute(iter) != NULL)
+      {
+        testEndMessage(false, "expected end of attributes after 'sentinel'");
+        status = 1;
+      }
+      else
+      {
+        testEnd(true);
+      }
+
+      ippDelete(iter);
+    }
+
     // Read textWithLanguage/nameWithLanguage values and copy them...
     ipp_t		*copy;		// Copy of request
     ipp_attribute_t	*copyattr;	// Copied attribute
