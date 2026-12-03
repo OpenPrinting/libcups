@@ -56,6 +56,7 @@ static bool		http_default_san_cb(const char *common_name, const char *subject_al
 #if defined(_WIN32) || defined(HAVE_GNUTLS)
 static char		*http_der_to_pem(const unsigned char *der, size_t dersize);
 #endif // _WIN32 || HAVE_GNUTLS
+static bool		http_is_numeric_host(const char *host);
 static const char	*http_make_path(char *buffer, size_t bufsize, const char *dirname, const char *filename, const char *ext);
 static bool		http_save_file(const char *path, const char *common_name, const char *ext, const char *value);
 
@@ -502,6 +503,23 @@ http_der_to_pem(
   return (pem);
 }
 #endif // _WIN32 || HAVE_GNUTLS
+
+
+//
+// 'http_is_numeric_host()' - Check whether a hostname is a numeric IP address.
+//
+// RFC 6066 does not allow IP addresses in the TLS server_name extension.
+//
+
+static bool				// O - `true` if numeric, `false` otherwise
+http_is_numeric_host(const char *host)	// I - Hostname
+{
+  if (*host == '[' || strchr(host, ':'))
+    return (true);			// IPv6 address, with or without brackets
+
+  return (*host && strspn(host, "0123456789.") == strlen(host));
+					// IPv4 address
+}
 
 
 //
