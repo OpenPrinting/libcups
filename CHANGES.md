@@ -6,6 +6,8 @@ v3.0.6 - YYYY-MM-DD
 
 - Updated the documentation for `cupsRasterRead/WritePixels` to be explicit that
   only a single line of raster pixels can be read/written at a time.
+- Fixed `httpConnectURI` returning an unencrypted connection when `require_ca`
+  is `true`.
 
 
 v3.0.5 - 2026-11-27
