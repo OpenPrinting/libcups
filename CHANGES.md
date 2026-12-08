@@ -7,6 +7,7 @@ v3.0.6 - YYYY-MM-DD
 - Updated the documentation for `cupsRasterRead/WritePixels` to be explicit that
   only a single line of raster pixels can be read/written at a time.
 - Updated `ippValidateAttribute` to allow mixed case for naturalLanguage values.
+- Fixed parsing of the userinfo section of URIs (Issue #238)
 
 
 v3.0.5 - 2026-11-27
