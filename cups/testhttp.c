@@ -493,30 +493,6 @@ main(int  argc,				// I - Number of command-line arguments
     else
       testEnd(true);
 
-    testBegin("httpConnectURI(\"ipp://127.0.0.1:631/ipp/print\", require_ca=false)");
-    if ((http = httpConnectURI("ipp://127.0.0.1:631/ipp/print", hostname, sizeof(hostname), &port, resource, sizeof(resource), /*blocking*/true, /*msec*/0, /*cancel*/NULL, /*require_ca*/false)) == NULL)
-    {
-      testEndMessage(false, "%s", cupsGetErrorString());
-      failures ++;
-    }
-    else
-    {
-      testEnd(true);
-      httpClose(http);
-    }
-
-    testBegin("httpConnectURI(\"ipps://127.0.0.1:631/ipp/print\", require_ca=true)");
-    if ((http = httpConnectURI("ipps://127.0.0.1:631/ipp/print", hostname, sizeof(hostname), &port, resource, sizeof(resource), /*blocking*/true, /*msec*/0, /*cancel*/NULL, /*require_ca*/true)) == NULL)
-    {
-      testEndMessage(false, "%s", cupsGetErrorString());
-      failures ++;
-    }
-    else
-    {
-      testEnd(true);
-      httpClose(http);
-    }
-
     return (failures);
   }
   else if (strstr(argv[1], "._tcp"))

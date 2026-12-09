@@ -519,9 +519,11 @@ httpConnectAgain(http_t *http,		// I - HTTP connection
 // the connection process.
 //
 // The "require_ca" argument specifies whether to verify that the service
-// connection is using a CA-signed X.509 certificate.  Since there is no
-// certificate to verify without TLS, `NULL` is returned for a "http" or "ipp"
-// URI when "require_ca" is `true`.
+// connection is using a CA-signed X.509 certificate.
+//
+// Note: When the "uri" uses the "http" or "ipp" schemes and "require_ca" is
+// `true`, this function will return `NULL` since those schemes do not negotiate
+// a secure connection or provide an X.509 certificate for verification.
 //
 
 http_t *				// O - New HTTP connection
@@ -594,7 +596,7 @@ httpConnectURI(const char *uri,		// I - Service to connect to
   else if (require_ca)
   {
     // There is no X.509 certificate to validate without TLS...
-    _cupsSetError(IPP_STATUS_ERROR_CUPS_PKI, _("Encryption is not supported."), 1);
+    _cupsSetError(IPP_STATUS_ERROR_CUPS_PKI, _("Cannot verify certificate without TLS."), 1);
     return (NULL);
   }
   else
