@@ -11,6 +11,7 @@ v3.0.6 - YYYY-MM-DD
 - Fixed parsing of the userinfo section of URIs (Issue #238)
 - Fixed handling of "require_ca" argument to `httpConnectURI` with non-TLS
   schemes (Issue #239)
+- Fixed handling of "ATTR-IF-[NOT-]DEFINED" in IPP files (Issue #240)
 
 
 v3.0.5 - 2026-11-27
