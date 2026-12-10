@@ -7,6 +7,7 @@ v3.0.6 - YYYY-MM-DD
 - Updated the documentation for `cupsRasterRead/WritePixels` to be explicit that
   only a single line of raster pixels can be read/written at a time.
 - Updated `ippValidateAttribute` to allow mixed case for naturalLanguage values.
+- Fixed TLS negotiation when connected using a numeric address (Issue #236)
 - Fixed parsing of the userinfo section of URIs (Issue #238)
 
 

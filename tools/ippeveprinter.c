@@ -5266,8 +5266,7 @@ process_http(ippeve_client_t *client)	// I - Client connection
 			*ptr;		// Pointer into value
   int			port;		// Port number
   size_t		hostlen;	// Length of hostname
-  bool			host_is_ip = false;
-					// Does the Host: header contain an IP address?
+  bool			host_is_ip;	// Does the Host: header contain an IP address?
 
 
   // Clear state variables...
