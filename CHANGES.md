@@ -9,6 +9,8 @@ v3.0.6 - YYYY-MM-DD
 - Updated `ippValidateAttribute` to allow mixed case for naturalLanguage values.
 - Fixed TLS negotiation when connected using a numeric address (Issue #236)
 - Fixed parsing of the userinfo section of URIs (Issue #238)
+- Fixed handling of "require_ca" argument to `httpConnectURI` with non-TLS
+  schemes (Issue #239)
 
 
 v3.0.5 - 2026-11-27
