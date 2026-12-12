@@ -12,6 +12,8 @@ v3.0.6 - YYYY-MM-DD
 - Fixed handling of "require_ca" argument to `httpConnectURI` with non-TLS
   schemes (Issue #239)
 - Fixed handling of "ATTR-IF-[NOT-]DEFINED" in IPP files (Issue #240)
+- Fixed handling of the "require_ca" argument to `cupsGetCredentialsTrust` for
+  stored self-signed credentials.
 
 
 v3.0.5 - 2026-11-27
