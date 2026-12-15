@@ -12,6 +12,7 @@ v3.0.6 - YYYY-MM-DD
 - Fixed handling of "require_ca" argument to `httpConnectURI` with non-TLS
   schemes (Issue #239)
 - Fixed handling of "ATTR-IF-[NOT-]DEFINED" in IPP files (Issue #240)
+- Fixed some memory leaks in the OpenSSL code (Issue #241)
 - Fixed handling of the "require_ca" argument to `cupsGetCredentialsTrust`
   (Issue #243)
 - Fixed OpenSSL validation of commonName values containing nul bytes
