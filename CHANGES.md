@@ -7,6 +7,8 @@ v3.0.6 - YYYY-MM-DD
 - Updated the documentation for `cupsRasterRead/WritePixels` to be explicit that
   only whole lines of raster pixels can be read/written at a time.
 - Updated `ippValidateAttribute` to allow mixed case for naturalLanguage values.
+- Fixed `httpAsssembleURI/f` support for already-bracketed IPv6 addresses
+  (Issue #235)
 - Fixed TLS negotiation when connected using a numeric address (Issue #236)
 - Fixed parsing of the userinfo section of URIs (Issue #238)
 - Fixed handling of "require_ca" argument to `httpConnectURI` with non-TLS
