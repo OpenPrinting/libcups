@@ -1778,7 +1778,8 @@ http_copy_decode(char       *dst,	// O - Destination buffer
     {
       if (*src == '%' && decode)
       {
-        int	x1, x2;			// Hex digit values
+        int	x1, x2,			// Hex digit values
+		decoded;		// Decoded character
 
         if ((x1 = _cups_xdigit(src[1])) < 0 || (x2 = _cups_xdigit(src[2])) < 0)
 	{
@@ -1786,10 +1787,17 @@ http_copy_decode(char       *dst,	// O - Destination buffer
 	  *ptr = '\0';
 	  return (NULL);
 	}
+	else if ((decoded = (x1 << 4) | x2) == 0x00 || decoded == 0x0a || decoded == 0x0d)
+	{
+	  // Bad control character - nul, CR, and LF are not allowed in a URI,
+	  // encoded or not...
+	  *ptr = '\0';
+	  return (NULL);
+	}
 	else
 	{
 	  // Grab a hex-encoded character...
-	  *ptr++ = (char)((x1 << 4) | x2);
+	  *ptr++ = (char)decoded;
 	  src += 2;
 	}
       }

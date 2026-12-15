@@ -192,6 +192,12 @@ static uri_test_t	uri_tests[] =	// URI test data
 			  { HTTP_URI_STATUS_BAD_HOSTNAME, "https://printer.example.com#@evil.example.com/",
 			    "https", "", "", "", 443, 0,
 			    HTTP_URI_CODING_MOST  },
+			  { HTTP_URI_STATUS_BAD_HOSTNAME, "http://printer.example.com%0D%0AEvil/",
+			    "http", "", "", "", 80, 0,
+			    HTTP_URI_CODING_MOST  },
+			  { HTTP_URI_STATUS_BAD_HOSTNAME, "ipp://printer.example.com%00.evil.example/ipp/print",
+			    "ipp", "", "", "", 631, 0,
+			    HTTP_URI_CODING_MOST  },
 
 			  // Bad port number
 			  { HTTP_URI_STATUS_BAD_PORT, "http://127.0.0.1:9999a/index.html",
@@ -203,6 +209,9 @@ static uri_test_t	uri_tests[] =	// URI test data
 
 			  // Bad resource
 			  { HTTP_URI_STATUS_BAD_RESOURCE, "mailto:\r\nbla",
+			    "mailto", "", "", "", 0, 0,
+			    HTTP_URI_CODING_MOST  },
+			  { HTTP_URI_STATUS_BAD_RESOURCE, "mailto:%0D%0Abla",
 			    "mailto", "", "", "", 0, 0,
 			    HTTP_URI_CODING_MOST  },
 			  { HTTP_URI_STATUS_BAD_RESOURCE, "http://server/index.html%",
