@@ -1,7 +1,7 @@
 //
 // Raster test program routines for CUPS.
 //
-// Copyright © 2021-2024 by OpenPrinting.
+// Copyright © 2021-2026 by OpenPrinting.
 // Copyright © 2007-2019 by Apple Inc.
 // Copyright © 1997-2007 by Easy Software Products.
 //
@@ -131,7 +131,9 @@ do_raster_tests(cups_raster_mode_t mode)// O - Write mode
   cups_raster_t		*r;		// Raster stream
   cups_page_header_t	header,		// Page header
 			expected;	// Expected page header
-  unsigned char		data[2048];	// Raster data
+  unsigned char		data[3072],	// Raster data
+			*dataptr;	// Pointer into data
+  unsigned		datalen;	// Length of data
   int			errors = 0;	// Number of errors
   static const char * const modes[] =	// Open modes
   {
@@ -202,7 +204,7 @@ do_raster_tests(cups_raster_mode_t mode)// O - Write mode
       header.cupsBitsPerPixel = (page & 1) ? 32 : 8;
     }
 
-    testBegin("cupsRasterWriteHeader(page %d)", page + 1);
+    testBegin("cupsRasterWriteHeader(page=%d, cupsBytesPerLine=%u)", page + 1, header.cupsBytesPerLine);
 
     if (cupsRasterWriteHeader(r, &header))
     {
@@ -214,69 +216,134 @@ do_raster_tests(cups_raster_mode_t mode)// O - Write mode
       errors ++;
     }
 
-    testBegin("cupsRasterWritePixels");
+    dataptr = data;
+    datalen = 0;
 
-    memset(data, 0, header.cupsBytesPerLine);
     for (y = 0; y < 64; y ++)
     {
-      if (!cupsRasterWritePixels(r, data, header.cupsBytesPerLine))
-        break;
+      if ((header.cupsBytesPerLine + datalen) > sizeof(data))
+      {
+	testBegin("cupsRasterWritePixels(%u)", datalen);
+
+        if (cupsRasterWritePixels(r, data, datalen) != datalen)
+        {
+          testEnd(false);
+          break;
+        }
+
+	testEnd(true);
+
+        dataptr = data;
+        datalen = 0;
+      }
+
+      memset(dataptr, 0, header.cupsBytesPerLine);
+
+      datalen += header.cupsBytesPerLine;
+      dataptr += header.cupsBytesPerLine;
     }
 
     if (y < 64)
     {
-      testEnd(false);
       errors ++;
     }
     else
     {
-      for (x = 0; x < header.cupsBytesPerLine; x ++)
-	data[x] = (unsigned char)x;
-
       for (y = 0; y < 64; y ++)
       {
-	if (!cupsRasterWritePixels(r, data, header.cupsBytesPerLine))
-	  break;
+	if ((header.cupsBytesPerLine + datalen) > sizeof(data))
+	{
+	  testBegin("cupsRasterWritePixels(%u)", datalen);
+
+	  if (cupsRasterWritePixels(r, data, datalen) != datalen)
+	  {
+	    testEnd(false);
+	    break;
+	  }
+
+	  testEnd(true);
+
+	  dataptr = data;
+	  datalen = 0;
+	}
+
+	for (x = 0; x < header.cupsBytesPerLine; x ++)
+	  dataptr[x] = (unsigned char)x;
+
+	datalen += header.cupsBytesPerLine;
+	dataptr += header.cupsBytesPerLine;
       }
 
       if (y < 64)
       {
-	testEnd(false);
 	errors ++;
       }
       else
       {
-	memset(data, 255, header.cupsBytesPerLine);
 	for (y = 0; y < 64; y ++)
 	{
-	  if (!cupsRasterWritePixels(r, data, header.cupsBytesPerLine))
-	    break;
+	  if ((header.cupsBytesPerLine + datalen) > sizeof(data))
+	  {
+	    testBegin("cupsRasterWritePixels(%u)", datalen);
+
+	    if (cupsRasterWritePixels(r, data, datalen) != datalen)
+	    {
+	      testEnd(false);
+	      break;
+	    }
+
+	    testEnd(true);
+
+	    dataptr = data;
+	    datalen = 0;
+	  }
+
+	  memset(dataptr, 255, header.cupsBytesPerLine);
+
+	  datalen += header.cupsBytesPerLine;
+	  dataptr += header.cupsBytesPerLine;
         }
 
 	if (y < 64)
 	{
-	  testEnd(false);
 	  errors ++;
 	}
 	else
 	{
-	  for (x = 0; x < header.cupsBytesPerLine; x ++)
-	    data[x] = (unsigned char)(x / 4);
-
 	  for (y = 0; y < 64; y ++)
 	  {
-	    if (!cupsRasterWritePixels(r, data, header.cupsBytesPerLine))
-	      break;
+	    if ((header.cupsBytesPerLine + datalen) > sizeof(data))
+	    {
+	      testBegin("cupsRasterWritePixels(%u)", datalen);
+
+	      if (cupsRasterWritePixels(r, data, datalen) != datalen)
+	      {
+		testEnd(false);
+		break;
+	      }
+
+	      testEnd(true);
+
+	      dataptr = data;
+	      datalen = 0;
+	    }
+
+	    for (x = 0; x < header.cupsBytesPerLine; x ++)
+	      dataptr[x] = (unsigned char)(x / 4);
+
+	    datalen += header.cupsBytesPerLine;
+	    dataptr += header.cupsBytesPerLine;
           }
 
 	  if (y < 64)
 	  {
-	    testEnd(false);
 	    errors ++;
 	  }
 	  else
 	  {
-	    testEnd(true);
+	    testBegin("cupsRasterWritePixels(%u)", datalen);
+
+	    testEnd(cupsRasterWritePixels(r, data, datalen) == datalen);
 	  }
         }
       }
@@ -355,7 +422,7 @@ do_raster_tests(cups_raster_mode_t mode)// O - Write mode
       expected.cupsBitsPerPixel = (page & 1) ? 32 : 8;
     }
 
-    testBegin("cupsRasterReadHeader(page %d)", page + 1);
+    testBegin("cupsRasterReadHeader(page=%d)", page + 1);
 
     if (!cupsRasterReadHeader(r, &header))
     {
@@ -370,55 +437,79 @@ do_raster_tests(cups_raster_mode_t mode)// O - Write mode
       print_changes(&header, &expected);
     }
     else
-      testEnd(true);
+      testEndMessage(true, "cupsBytesPerLine=%u", expected.cupsBytesPerLine);
 
-    testBegin("cupsRasterReadPixels");
+    datalen = 0;
+    dataptr = data;
 
     for (y = 0; y < 64; y ++)
     {
-      if (!cupsRasterReadPixels(r, data, header.cupsBytesPerLine))
+      if (datalen == 0)
       {
-	testEndMessage(false, "%s", cupsRasterGetErrorString());
-	errors ++;
-	break;
-      }
+        if (dataptr > data)
+          testEndMessage(true, "%u bytes", (unsigned)(dataptr - data));
 
-      if (data[0] != 0 || memcmp(data, data + 1, header.cupsBytesPerLine - 1))
-      {
-        testEndMessage(false, "raster line %d corrupt", y);
+        testBegin("cupsRasterReadPixels(%u)", (unsigned)sizeof(data));
 
-	for (x = 0, count = 0; x < header.cupsBytesPerLine && count < 10; x ++)
-        {
-	  if (data[x])
-	  {
-	    count ++;
-
-	    if (count == 10)
-	      testMessage("   ...");
-	    else
-	      testMessage("  %4u %02X (expected %02X)", x, data[x], 0);
-	  }
-	}
-
-	errors ++;
-	break;
-      }
-    }
-
-    if (y == 64)
-    {
-      for (y = 0; y < 64; y ++)
-      {
-	if (!cupsRasterReadPixels(r, data, header.cupsBytesPerLine))
+	if ((datalen = cupsRasterReadPixels(r, data, sizeof(data))) == 0)
 	{
 	  testEndMessage(false, "%s", cupsRasterGetErrorString());
 	  errors ++;
 	  break;
 	}
 
+	dataptr = data;
+      }
+
+      if (dataptr[0] != 0 || memcmp(dataptr, dataptr + 1, header.cupsBytesPerLine - 1))
+      {
+        testEndMessage(false, "raster line %d corrupt", y);
+
+	for (x = 0, count = 0; x < header.cupsBytesPerLine && count < 10; x ++)
+        {
+	  if (dataptr[x])
+	  {
+	    count ++;
+
+	    if (count == 10)
+	      testMessage("   ...");
+	    else
+	      testMessage("  %4u %02X (expected %02X)", x, dataptr[x], 0);
+	  }
+	}
+
+	errors ++;
+	break;
+      }
+
+      datalen -= header.cupsBytesPerLine;
+      dataptr += header.cupsBytesPerLine;
+    }
+
+    if (y == 64)
+    {
+      for (y = 0; y < 64; y ++)
+      {
+	if (datalen == 0)
+	{
+	  if (dataptr > data)
+	    testEndMessage(true, "%u bytes", (unsigned)(dataptr - data));
+
+	  testBegin("cupsRasterReadPixels(%u)", (unsigned)sizeof(data));
+
+	  if ((datalen = cupsRasterReadPixels(r, data, sizeof(data))) == 0)
+	  {
+	    testEndMessage(false, "%s", cupsRasterGetErrorString());
+	    errors ++;
+	    break;
+	  }
+
+	  dataptr = data;
+	}
+
 	for (x = 0; x < header.cupsBytesPerLine; x ++)
 	{
-          if (data[x] != (x & 255))
+          if (dataptr[x] != (x & 255))
 	    break;
         }
 
@@ -428,69 +519,97 @@ do_raster_tests(cups_raster_mode_t mode)// O - Write mode
 
 	  for (x = 0, count = 0; x < header.cupsBytesPerLine && count < 10; x ++)
 	  {
-	    if (data[x] != (x & 255))
+	    if (dataptr[x] != (x & 255))
 	    {
 	      count ++;
 
 	      if (count == 10)
 		testMessage("   ...");
 	      else
-		testMessage("  %4u %02X (expected %02X)", x, data[x], x & 255);
+		testMessage("  %4u %02X (expected %02X)", x, dataptr[x], x & 255);
 	    }
 	  }
 
 	  errors ++;
 	  break;
 	}
+
+	datalen -= header.cupsBytesPerLine;
+	dataptr += header.cupsBytesPerLine;
       }
 
       if (y == 64)
       {
 	for (y = 0; y < 64; y ++)
 	{
-	  if (!cupsRasterReadPixels(r, data, header.cupsBytesPerLine))
+	  if (datalen == 0)
 	  {
-	    testEndMessage(false, "%s", cupsRasterGetErrorString());
-	    errors ++;
-	    break;
-	  }
+	    if (dataptr > data)
+	      testEndMessage(true, "%u bytes", (unsigned)(dataptr - data));
 
-	  if (data[0] != 255 || memcmp(data, data + 1, header.cupsBytesPerLine - 1))
-          {
-	    testEndMessage(false, "raster line %d corrupt", y + 128);
+	    testBegin("cupsRasterReadPixels(%u)", (unsigned)sizeof(data));
 
-	    for (x = 0, count = 0; x < header.cupsBytesPerLine && count < 10; x ++)
-	    {
-	      if (data[x] != 255)
-	      {
-		count ++;
-
-		if (count == 10)
-		  testMessage("   ...");
-		else
-		  testMessage("  %4u %02X (expected %02X)", x, data[x], 255);
-	      }
-	    }
-
-	    errors ++;
-	    break;
-	  }
-	}
-
-        if (y == 64)
-	{
-	  for (y = 0; y < 64; y ++)
-	  {
-	    if (!cupsRasterReadPixels(r, data, header.cupsBytesPerLine))
+	    if ((datalen = cupsRasterReadPixels(r, data, sizeof(data))) == 0)
 	    {
 	      testEndMessage(false, "%s", cupsRasterGetErrorString());
 	      errors ++;
 	      break;
 	    }
 
-	    for (x = 0; x < header.cupsBytesPerLine; x ++)
-              if (data[x] != ((x / 4) & 255))
+	    dataptr = data;
+	  }
+
+	  if (dataptr[0] != 255 || memcmp(dataptr, dataptr + 1, header.cupsBytesPerLine - 1))
+          {
+	    testEndMessage(false, "raster line %d corrupt", y + 128);
+
+	    for (x = 0, count = 0; x < header.cupsBytesPerLine && count < 10; x ++)
+	    {
+	      if (dataptr[x] != 255)
+	      {
+		count ++;
+
+		if (count == 10)
+		  testMessage("   ...");
+		else
+		  testMessage("  %4u %02X (expected %02X)", x, dataptr[x], 255);
+	      }
+	    }
+
+	    errors ++;
+	    break;
+	  }
+
+	  datalen -= header.cupsBytesPerLine;
+	  dataptr += header.cupsBytesPerLine;
+	}
+
+        if (y == 64)
+	{
+	  for (y = 0; y < 64; y ++)
+	  {
+	    if (datalen == 0)
+	    {
+	      if (dataptr > data)
+		testEndMessage(true, "%u bytes", (unsigned)(dataptr - data));
+
+	      testBegin("cupsRasterReadPixels(%u)", (unsigned)sizeof(data));
+
+	      if ((datalen = cupsRasterReadPixels(r, data, sizeof(data))) == 0)
+	      {
+		testEndMessage(false, "%s", cupsRasterGetErrorString());
+		errors ++;
 		break;
+	      }
+
+	      dataptr = data;
+	    }
+
+	    for (x = 0; x < header.cupsBytesPerLine; x ++)
+	    {
+              if (dataptr[x] != ((x / 4) & 255))
+		break;
+	    }
 
 	    if (x < header.cupsBytesPerLine)
             {
@@ -498,24 +617,27 @@ do_raster_tests(cups_raster_mode_t mode)// O - Write mode
 
 	      for (x = 0, count = 0; x < header.cupsBytesPerLine && count < 10; x ++)
 	      {
-		if (data[x] != ((x / 4) & 255))
+		if (dataptr[x] != ((x / 4) & 255))
 		{
 		  count ++;
 
 		  if (count == 10)
 		    testMessage("   ...");
 		  else
-		    testMessage("  %4u %02X (expected %02X)", x, data[x], (x / 4) & 255);
+		    testMessage("  %4u %02X (expected %02X)", x, dataptr[x], (x / 4) & 255);
 		}
 	      }
 
 	      errors ++;
 	      break;
 	    }
+
+	    datalen -= header.cupsBytesPerLine;
+	    dataptr += header.cupsBytesPerLine;
 	  }
 
 	  if (y == 64)
-	    testEnd(true);
+	    testEndMessage(true, "%u bytes", (unsigned)(dataptr - data));
 	}
       }
     }
