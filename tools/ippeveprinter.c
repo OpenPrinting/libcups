@@ -7929,6 +7929,7 @@ valid_host(ippeve_client_t *client)	// I - Client
   return ((hostlen > 6 && !_cups_strcasecmp(client->host_field + hostlen - 6, ".local")) || (hostlen > 7 && !_cups_strcasecmp(client->host_field + hostlen - 7, ".local.")));
 }
 
+
 //
 // 'valid_job_attributes()' - Determine whether the job attributes are valid.
 //
