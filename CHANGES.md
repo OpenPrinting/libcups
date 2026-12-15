@@ -5,15 +5,17 @@ v3.0.6 - YYYY-MM-DD
 -------------------
 
 - Updated the documentation for `cupsRasterRead/WritePixels` to be explicit that
-  only a single line of raster pixels can be read/written at a time.
+  only whole lines of raster pixels can be read/written at a time.
 - Updated `ippValidateAttribute` to allow mixed case for naturalLanguage values.
 - Fixed TLS negotiation when connected using a numeric address (Issue #236)
 - Fixed parsing of the userinfo section of URIs (Issue #238)
 - Fixed handling of "require_ca" argument to `httpConnectURI` with non-TLS
   schemes (Issue #239)
 - Fixed handling of "ATTR-IF-[NOT-]DEFINED" in IPP files (Issue #240)
-- Fixed handling of the "require_ca" argument to `cupsGetCredentialsTrust` for
-  stored self-signed credentials.
+- Fixed handling of the "require_ca" argument to `cupsGetCredentialsTrust`
+  (Issue #243)
+- Fixed OpenSSL validation of commonName values containing nul bytes
+  (Issue #244)
 
 
 v3.0.5 - 2026-11-27

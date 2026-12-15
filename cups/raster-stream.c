@@ -854,11 +854,16 @@ cupsRasterReadHeader(
 
 
 //
-// 'cupsRasterReadPixels()' - Read a line of raster pixels.
+// 'cupsRasterReadPixels()' - Read one or more lines of raster pixels.
 //
-// This function reads a single line of raster pixels from the stream "r".  The
-// buffer pointed by "p" and the length specified by "len" must use the line
-// length from the `cupsBytesPerLine` member of the current page header.
+// This function reads whole lines of raster pixels from the stream "r".  The
+// buffer pointed by "p" and the length specified by "len" must be at least the
+// line length from the `cupsBytesPerLine` member of the current page header.
+// As many whole lines as will fit in "len" bytes are read up to the number of
+// lines remaining on the page.  The actual number of bytes for those lines is
+// returned or `0` on error or end-of-page.
+//
+// > Note: Reading of partial lines is not supported.
 //
 
 unsigned				// O - Number of bytes read
@@ -873,19 +878,26 @@ cupsRasterReadPixels(
   unsigned char	*ptr,			// Pointer to read buffer
 		byte,			// Byte from file
 		*temp;			// Pointer into buffer
-  unsigned	count;			// Repetition count
+  unsigned	count,			// Repetition count
+		lines;			// Number of lines to read
 
 
   DEBUG_printf("cupsRasterReadPixels(r=%p, p=%p, len=%u)", (void *)r, (void *)p, len);
 
   if (r == NULL || r->mode != CUPS_RASTER_READ || r->remaining == 0 ||
-      r->header.cupsBytesPerLine == 0 || len != r->header.cupsBytesPerLine)
+      r->header.cupsBytesPerLine == 0 || len < r->header.cupsBytesPerLine)
   {
     DEBUG_puts("1cupsRasterReadPixels: Returning 0.");
     return (0);
   }
 
-  DEBUG_printf("1cupsRasterReadPixels: compressed=%d, remaining=%u", r->compressed, r->remaining);
+  // Only read whole lines, and no more than are left on the page...
+  if ((lines = len / r->header.cupsBytesPerLine) > r->remaining)
+    lines = r->remaining;
+
+   len = lines * r->header.cupsBytesPerLine;
+
+   DEBUG_printf("1cupsRasterReadPixels: compressed=%d, remaining=%u", r->compressed, r->remaining);
 
   if (!r->compressed)
   {
@@ -1234,11 +1246,16 @@ cupsRasterWriteHeader(
 
 
 //
-// 'cupsRasterWritePixels()' - Write a line of raster pixels.
+// 'cupsRasterWritePixels()' - Write one or more lines of raster pixels.
 //
-// This function writes a single line of raster pixels to the stream "r".  The
-// buffer pointed by "p" and the length specified by "len" must use the line
-// length from the `cupsBytesPerLine` member of the current page header.
+// This function writes whole lines of raster pixels to the stream "r".  The
+// buffer pointed by "p" and the length specified by "len" must be at least the
+// line length from the `cupsBytesPerLine` member of the current page header.
+// As many whole lines as will fit in "len" bytes are written up to the number
+// of lines remaining on the page.  The actual number of bytes for those lines
+// is returned or `0` on error or end-of-page.
+//
+// > Note: Writing of partial lines is not supported.
 //
 
 unsigned				// O - Number of bytes written
@@ -1248,13 +1265,20 @@ cupsRasterWritePixels(
     unsigned      len)			// I - Number of bytes to write
 {
   ssize_t	bytes;			// Bytes read
-  unsigned	remaining;		// Bytes remaining
+  unsigned	remaining,		// Bytes remaining
+		lines;			// Number of lines to write
 
 
   DEBUG_printf("cupsRasterWritePixels(r=%p, p=%p, len=%u), remaining=%u", (void *)r, (void *)p, len, r ? r->remaining : 0);
 
-  if (r == NULL || r->mode == CUPS_RASTER_READ || r->remaining == 0 || r->header.cupsBytesPerLine == 0 || len != r->header.cupsBytesPerLine)
+  if (r == NULL || r->mode == CUPS_RASTER_READ || r->remaining == 0 || r->header.cupsBytesPerLine == 0 || len < r->header.cupsBytesPerLine)
     return (0);
+
+  // Only write whole lines, and no more than are left on the page...
+  if ((lines = len / r->header.cupsBytesPerLine) > r->remaining)
+    lines = r->remaining;
+
+  len = lines * r->header.cupsBytesPerLine;
 
   if (!r->compressed)
   {
