@@ -148,6 +148,9 @@ static uri_test_t	uri_tests[] =	// URI test data
 			  { HTTP_URI_STATUS_MISSING_RESOURCE, "socket://192.168.1.1:9101",
 			    "socket", "", "192.168.1.1", "/", 9101, 0,
 			    HTTP_URI_CODING_MOST  },
+			  { HTTP_URI_STATUS_MISSING_RESOURCE, "https://printer.example.com?@evil.example.com/",
+			    "https", "", "printer.example.com", "/?@evil.example.com/", 443, 0,
+			    HTTP_URI_CODING_MOST  },
 
 			  // Bad URI
 			  { HTTP_URI_STATUS_BAD_URI, "",
@@ -185,6 +188,9 @@ static uri_test_t	uri_tests[] =	// URI test data
 			    HTTP_URI_CODING_MOST  },
 			  { HTTP_URI_STATUS_BAD_HOSTNAME, "ipp://\"#/:<>?@[\\]^`{|}/",
 			    "ipp", "", "", "", 631, 0,
+			    HTTP_URI_CODING_MOST  },
+			  { HTTP_URI_STATUS_BAD_HOSTNAME, "https://printer.example.com#@evil.example.com/",
+			    "https", "", "", "", 443, 0,
 			    HTTP_URI_CODING_MOST  },
 
 			  // Bad port number
@@ -224,6 +230,35 @@ static struct
 			  { "[2001:db8::31", "ipp://%5B2001%3Adb8%3A%3A31:8631/printers/test" }
 			};
 
+static const struct
+{
+  const char	*host;			// Hostname
+  bool		numeric;		// Expected result
+}			numeric_tests[] =
+			{
+			  { "127.0.0.1", true },
+			  { "192.0.2.255", true },
+			  { "0.0.0.0", true },
+			  { "2001:db8::1", true },
+			  { "[2001:db8::1]", true },
+			  { "::ffff:192.0.2.1", true },
+			  { "[fe80::1%eth0]", true },
+			  { "fe80::1%25eth0", true },
+			  { "printer.local", false },
+			  { "123", false },
+			  { "1.2.3", false },
+			  { "1.2.3.4.5", false },
+			  { "192.0.2.256", false },
+			  { "1.2.3.4.", false },
+			  { "1.2.3.4.example", false },
+			  { "0001.2.3.4", false },
+			  { "", false },
+			  { "[2001:db8::1", false },
+			  { "[]", false },
+			  { "[printer.local]", false },
+			  { "printer:local", false },
+			  { "fe80::1%", false }
+			};
 static const char * const base64_tests[][2] =
 			{
 			  { "A", "QQ==" },
@@ -410,6 +445,23 @@ main(int  argc,				// I - Number of command-line arguments
       testEnd(false);
     }
 
+    // Test _httpIsNumericHost()...
+    testBegin("_httpIsNumericHost()");
+    for (i = 0, j = 0; i < (int)(sizeof(numeric_tests) / sizeof(numeric_tests[0])); i ++)
+    {
+      if (_httpIsNumericHost(numeric_tests[i].host) != numeric_tests[i].numeric)
+      {
+        if (!j)
+          testEnd(false);
+        j ++;
+        testError("    \"%s\": got %s, expected %s", numeric_tests[i].host, numeric_tests[i].numeric ? "false" : "true", numeric_tests[i].numeric ? "true" : "false");
+      }
+    }
+    if (!j)
+      testEnd(true);
+    else
+      failures ++;
+
     // Test httpSeparateURI()...
     testBegin("httpSeparateURI()");
     for (i = 0, j = 0; i < (int)(sizeof(uri_tests) / sizeof(uri_tests[0])); i ++)
@@ -522,6 +574,17 @@ main(int  argc,				// I - Number of command-line arguments
     }
     else
       testEndMessage(true, "%s", buffer);
+
+    // httpConnectURI
+    testBegin("httpConnectURI(\"ipp://127.0.0.1:631/ipp/print\", require_ca=true)");
+    if ((http = httpConnectURI("ipp://127.0.0.1:631/ipp/print", hostname, sizeof(hostname), &port, resource, sizeof(resource), /*blocking*/true, /*msec*/0, /*cancel*/NULL, /*require_ca*/true)) != NULL)
+    {
+      testEndMessage(false, "got connection without encryption");
+      httpClose(http);
+      failures ++;
+    }
+    else
+      testEnd(true);
 
     return (failures);
   }

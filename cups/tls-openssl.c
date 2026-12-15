@@ -29,6 +29,7 @@ static int		http_bio_puts(BIO *h, const char *str);
 static int		http_bio_read(BIO *h, char *buf, int size);
 static int		http_bio_write(BIO *h, const char *buf, int num);
 
+static bool		openssl_add_cert_ext(X509 *cert, X509_EXTENSION *ext);
 static bool		openssl_add_ext(STACK_OF(X509_EXTENSION) *exts, int nid, const char *value);
 static X509_NAME	*openssl_create_name(const char *organization, const char *org_unit, const char *locality, const char *state_province, const char *country, const char *common_name, const char *email);
 static EVP_PKEY		*openssl_create_key(cups_credtype_t type);
@@ -353,12 +354,19 @@ cupsCreateCredentials(
 
   while ((ext = sk_X509_EXTENSION_pop(exts)) != NULL)
   {
-    if (!X509_add_ext(cert, ext, -1))
+    // X509_add_ext() adds a copy of the extension...
+    int added = X509_add_ext(cert, ext, -1);
+
+    X509_EXTENSION_free(ext);
+
+    if (!added)
     {
       sk_X509_EXTENSION_pop_free(exts, X509_EXTENSION_free);
       goto done;
     }
   }
+
+  sk_X509_EXTENSION_free(exts);
 
   X509_set_version(cert, 2); // v3
 
@@ -854,8 +862,9 @@ cupsGetCredentialsTrust(
   if (!cg->client_conf_loaded)
     _cupsSetDefaults();
 
-  // Look this common name up in the default keychains...
-  if (sk_X509_num(certs) == 0 && (tcreds = cupsCopyCredentials(path, common_name)) != NULL)
+  // Look this common name up in the default keychains, but not when a CA-signed
+  // certificate is required since trust on first use is disabled then...
+  if (sk_X509_num(certs) == 0 && !require_ca && (tcreds = cupsCopyCredentials(path, common_name)) != NULL)
   {
     char	credentials_str[1024],	// String for incoming credentials
 		tcreds_str[1024];	// String for saved credentials
@@ -1097,6 +1106,7 @@ cupsSignCredentialsRequest(
 		num_exts;		// Number of extensions
   STACK_OF(X509_EXTENSION) *exts = NULL;// Extensions
   X509_EXTENSION *ext;			// Current extension
+  unsigned char	*data = NULL;		// Extension data bytes
   cups_credpurpose_t purpose;		// Current purpose
   cups_credusage_t usage;		// Current usage
   bool		saw_usage = false,	// Saw NID_key_usage?
@@ -1133,7 +1143,7 @@ cupsSignCredentialsRequest(
     return (false);
   }
 
-  if (X509_REQ_verify(crq, X509_REQ_get_pubkey(crq)) <= 0)
+  if (X509_REQ_verify(crq, X509_REQ_get0_pubkey(crq)) <= 0)
   {
     _cupsSetError(IPP_STATUS_ERROR_INTERNAL, _("Unable to verify X.509 certificate request."), true);
     goto done;
@@ -1184,7 +1194,7 @@ cupsSignCredentialsRequest(
   X509_set_serialNumber(cert, serial);
   ASN1_INTEGER_free(serial);
 
-  X509_set_pubkey(cert, X509_REQ_get_pubkey(crq));
+  X509_set_pubkey(cert, X509_REQ_get0_pubkey(crq));
 
   X509_set_subject_name(cert, X509_REQ_get_subject_name(crq));
   X509_set_version(cert, 2); // v3
@@ -1199,7 +1209,6 @@ cupsSignCredentialsRequest(
     bool		add_ext = false;	// Add this extension?
     ASN1_OBJECT		*obj;			// Extension object
     ASN1_OCTET_STRING	*extdata;		// Extension data string
-    unsigned char	*data = NULL;		// Extension data bytes
     int			datalen;		// Length of extension data
 
     ext     = sk_X509_EXTENSION_value(exts, i);
@@ -1357,6 +1366,7 @@ cupsSignCredentialsRequest(
     }
 
     OPENSSL_free(data);
+    data = NULL;
 
     // If we get this far, the object is OK and we can add it...
     if (add_ext && !X509_add_ext(cert, ext, -1))
@@ -1364,7 +1374,7 @@ cupsSignCredentialsRequest(
   }
 
   // Add basic constraints for an "edge" certificate...
-  if ((ext = X509V3_EXT_conf_nid(/*conf*/NULL, /*ctx*/NULL, NID_basic_constraints, "critical,CA:FALSE,pathlen:0")) == NULL || !X509_add_ext(cert, ext, -1))
+  if (!openssl_add_cert_ext(cert, X509V3_EXT_conf_nid(/*conf*/NULL, /*ctx*/NULL, NID_basic_constraints, "critical,CA:FALSE,pathlen:0")))
   {
     _cupsSetError(IPP_STATUS_ERROR_INTERNAL, _("Unable to add extension to X.509 certificate."), true);
     goto done;
@@ -1373,7 +1383,7 @@ cupsSignCredentialsRequest(
   // Add key usage extensions as needed...
   if (!saw_usage)
   {
-    if ((ext = X509V3_EXT_conf_nid(/*conf*/NULL, /*ctx*/NULL, NID_key_usage, "critical,digitalSignature,keyEncipherment")) == NULL || !X509_add_ext(cert, ext, -1))
+    if (!openssl_add_cert_ext(cert, X509V3_EXT_conf_nid(/*conf*/NULL, /*ctx*/NULL, NID_key_usage, "critical,digitalSignature,keyEncipherment")))
     {
       _cupsSetError(IPP_STATUS_ERROR_INTERNAL, _("Unable to add extension to X.509 certificate."), true);
       goto done;
@@ -1382,7 +1392,7 @@ cupsSignCredentialsRequest(
 
   if (!saw_ext_usage)
   {
-    if ((ext = X509V3_EXT_conf_nid(/*conf*/NULL, /*ctx*/NULL, NID_ext_key_usage, tls_usage_strings[0])) == NULL || !X509_add_ext(cert, ext, -1))
+    if (!openssl_add_cert_ext(cert, X509V3_EXT_conf_nid(/*conf*/NULL, /*ctx*/NULL, NID_ext_key_usage, tls_usage_strings[0])))
     {
       _cupsSetError(IPP_STATUS_ERROR_INTERNAL, _("Unable to add extension to X.509 certificate."), true);
       goto done;
@@ -1391,7 +1401,7 @@ cupsSignCredentialsRequest(
 
   if (!saw_san)
   {
-    if ((ext = openssl_create_san(common_name, /*num_alt_names*/0, /*alt_names*/NULL)) == NULL || !X509_add_ext(cert, ext, -1))
+    if (!openssl_add_cert_ext(cert, openssl_create_san(common_name, /*num_alt_names*/0, /*alt_names*/NULL)))
     {
       _cupsSetError(IPP_STATUS_ERROR_INTERNAL, _("Unable to add extension to X.509 certificate."), true);
       goto done;
@@ -1457,6 +1467,8 @@ cupsSignCredentialsRequest(
 
   // Cleanup...
   done:
+
+  OPENSSL_free(data);
 
   if (exts)
     sk_X509_EXTENSION_pop_free(exts, X509_EXTENSION_free);
@@ -2001,8 +2013,12 @@ _httpTLSStart(http_t *http)		// I - Connection to server
   if (http->mode == _HTTP_MODE_CLIENT)
   {
     // Negotiate as a client...
-    DEBUG_printf("4_httpTLSStart: Setting server name TLS extension to '%s'...", http->hostname);
-    SSL_set_tlsext_host_name(http->tls, http->hostname);
+    if (!_httpIsNumericHost(http->hostname))
+    {
+      // Don't send numeric addresses (RFC 6066)
+      DEBUG_printf("4_httpTLSStart: Setting server name TLS extension to '%s'...", http->hostname);
+      SSL_set_tlsext_host_name(http->tls, http->hostname);
+    }
 
     DEBUG_puts("4_httpTLSStart: Calling SSL_connect...");
     if (SSL_connect(http->tls) < 1)
@@ -2278,6 +2294,27 @@ http_bio_write(BIO        *h,		// I - BIO data
 
   DEBUG_printf("9http_bio_write: Returning %d.", bytes);
   return (bytes);
+}
+
+
+//
+// 'openssl_add_cert_ext()' - Add an extension to a certificate and free it.
+//
+
+static bool				// O - `true` on success, `false` on error
+openssl_add_cert_ext(
+    X509           *cert,		// I - Certificate
+    X509_EXTENSION *ext)		// I - Extension or `NULL`
+{
+  bool	ret;				// Return value
+
+
+  // X509_add_ext() adds a copy of the extension, so free ours...
+  ret = ext && X509_add_ext(cert, ext, -1);
+
+  X509_EXTENSION_free(ext);
+
+  return (ret);
 }
 
 
@@ -2569,20 +2606,34 @@ openssl_validate_name(
     const char *common_name)		// I - Common name
 {
   bool		result = false;		// Return value
-  char		subjectName[256];	// Common name from certificate
+  int		cnindex;		// Index of commonName value
+  X509_NAME	*subject;		// Subject name
+  size_t	common_len = strlen(common_name);
+					// Length of common name
   STACK_OF(GENERAL_NAME) *names = NULL;
 					// subjectAltName values
 
 
-  if (X509_NAME_get_text_by_NID(X509_get_subject_name(cert), NID_commonName, subjectName, sizeof(subjectName)) < 0)
-    cupsCopyString(subjectName, "unknown", sizeof(subjectName));
+  // Match the commonName value, if any.  The ASN.1 data is not necessarily
+  // nul-terminated, so compare only the encoded length and never read past it -
+  // a commonName with an embedded nul byte would otherwise match the shorter
+  // name in front of it...
+  subject = X509_get_subject_name(cert);
 
-  DEBUG_printf("1openssl_validate_name: subjectName=\"%s\"", subjectName);
-
-  if (!_cups_strcasecmp(common_name, subjectName))
+  if ((cnindex = X509_NAME_get_index_by_NID(subject, NID_commonName, -1)) >= 0)
   {
-    DEBUG_puts("1openssl_validate_name: Match.");
-    return (true);
+    const ASN1_STRING *cn = X509_NAME_ENTRY_get_data(X509_NAME_get_entry(subject, cnindex));
+					// commonName value
+    size_t	cnlen = (size_t)ASN1_STRING_length(cn);
+					// Length of commonName value
+
+    DEBUG_printf("1openssl_validate_name: subjectName=\"%.*s\"", (int)cnlen, (const char *)ASN1_STRING_get0_data(cn));
+
+    if (cnlen == common_len && !_cups_strncasecmp((const char *)ASN1_STRING_get0_data(cn), common_name, cnlen))
+    {
+      DEBUG_puts("1openssl_validate_name: Match.");
+      return (true);
+    }
   }
 
   if ((names = X509_get_ext_d2i(cert, NID_subject_alt_name, /*crit*/NULL, /*idx*/NULL)) != NULL)

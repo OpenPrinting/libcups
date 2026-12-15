@@ -911,8 +911,9 @@ cupsGetCredentialsTrust(
     gnutls_load_crl();
   }
 
-  // Look this common name up in the default keychains...
-  if (num_certs == 1 && (tcreds = cupsCopyCredentials(path, common_name)) != NULL)
+  // Look this common name up in the default keychains, but not when a CA-signed
+  // certificate is required since trust on first use is disabled then...
+  if (num_certs == 1 && !require_ca && (tcreds = cupsCopyCredentials(path, common_name)) != NULL)
   {
     char	credentials_str[1024],	// String for incoming credentials
 		tcreds_str[1024];	// String for saved credentials
@@ -1710,7 +1711,11 @@ _httpTLSStart(http_t *http)		// I - Connection to server
 	*hostptr = '\0';
     }
 
-    status = gnutls_server_name_set(http->tls, GNUTLS_NAME_DNS, hostname, strlen(hostname));
+    if (_httpIsNumericHost(hostname))
+      status = 0;			// Don't send numeric addresses (RFC 6066)
+    else
+      status = gnutls_server_name_set(http->tls, GNUTLS_NAME_DNS, hostname, strlen(hostname));
+
     if (!status && (credentials = _httpUseCredentials(cg->credentials)) == NULL)
     {
       if ((credentials = _httpCreateCredentials(NULL, NULL)) == NULL)

@@ -262,7 +262,7 @@ main(int  argc,				// I - Number of command-line args
   cups_option_t	*options = NULL;	// Options
   ipp_options_t	*ipp_options;		// IPP options
   char		pdf_file[1024];		// Temporary PDF filename
-  unsigned	pdf_pages;		// Number of pages in PDF file
+  unsigned	pdf_pages = 0;		// Number of pages in PDF file
   int		fd = 1;			// Output file/socket
   http_t	*http = NULL;		// Output HTTP connection
   void		*write_ptr = &fd;	// Pointer to file/socket/HTTP connection
@@ -1033,6 +1033,7 @@ convert_image(
     case IPP_ORIENT_REVERSE_LANDSCAPE :
         irot = 3;
         break;
+    default :
     case IPP_ORIENT_NONE : // Auto
         if ((iw > ih && cw < ch) || (iw < ih && cw > ch))
           irot = 3;
@@ -1149,6 +1150,7 @@ convert_image(
 
   switch (p->options->x_image_position)
   {
+    default :
     case IPPOPT_IMGPOS_NONE :
         x = cx;
         break;
@@ -1165,6 +1167,7 @@ convert_image(
 
   switch (p->options->y_image_position)
   {
+    default :
     case IPPOPT_IMGPOS_NONE :
         y = cy;
         break;

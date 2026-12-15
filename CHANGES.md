@@ -5,7 +5,18 @@ v3.0.6 - YYYY-MM-DD
 -------------------
 
 - Updated the documentation for `cupsRasterRead/WritePixels` to be explicit that
-  only a single line of raster pixels can be read/written at a time.
+  only whole lines of raster pixels can be read/written at a time.
+- Updated `ippValidateAttribute` to allow mixed case for naturalLanguage values.
+- Fixed TLS negotiation when connected using a numeric address (Issue #236)
+- Fixed parsing of the userinfo section of URIs (Issue #238)
+- Fixed handling of "require_ca" argument to `httpConnectURI` with non-TLS
+  schemes (Issue #239)
+- Fixed handling of "ATTR-IF-[NOT-]DEFINED" in IPP files (Issue #240)
+- Fixed some memory leaks in the OpenSSL code (Issue #241)
+- Fixed handling of the "require_ca" argument to `cupsGetCredentialsTrust`
+  (Issue #243)
+- Fixed OpenSSL validation of commonName values containing nul bytes
+  (Issue #244)
 
 
 v3.0.5 - 2026-11-27
@@ -39,6 +50,8 @@ v3.0.5 - 2026-11-27
 - Fixed potential spool directory issues in `ippeveprinter` (Issue #231)
 - Fixed certificate memory leak in OpenSSL code (Issue #233)
 - Fixed SYSTEM crypto options for GNU TLS (Issue #234)
+- Fixed an issue when deleting an attribute while iterating over the attributes
+  in a message (Issue #237)
 - Fixed a memory leak on HTTP connections if the content coding for the current
   request or response is interrupted.
 

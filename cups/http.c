@@ -521,6 +521,10 @@ httpConnectAgain(http_t *http,		// I - HTTP connection
 // The "require_ca" argument specifies whether to verify that the service
 // connection is using a CA-signed X.509 certificate.
 //
+// Note: When the "uri" uses the "http" or "ipp" schemes and "require_ca" is
+// `true`, this function will return `NULL` since those schemes do not negotiate
+// a secure connection or provide an X.509 certificate for verification.
+//
 
 http_t *				// O - New HTTP connection
 httpConnectURI(const char *uri,		// I - Service to connect to
@@ -586,9 +590,19 @@ httpConnectURI(const char *uri,		// I - Service to connect to
   DEBUG_printf("1httpConnectURI: scheme=\"%s\", host=\"%s\", port=%d, resource=\"%s\"", scheme, host, *port, resource);
 
   if (!strcmp(scheme, "https") || !strcmp(scheme, "ipps") || *port == 443)
+  {
     encryption = HTTP_ENCRYPTION_ALWAYS;
+  }
+  else if (require_ca)
+  {
+    // There is no X.509 certificate to validate without TLS...
+    _cupsSetError(IPP_STATUS_ERROR_CUPS_PKI, _("Cannot verify certificate without TLS."), true);
+    return (NULL);
+  }
   else
+  {
     encryption = HTTP_ENCRYPTION_IF_REQUESTED;
+  }
 
   http = httpConnect(host, *port, /*addrlist*/NULL, AF_UNSPEC, encryption, blocking, msec, cancel);
 
@@ -2048,7 +2062,7 @@ httpReadRequest(http_t *http,		// I - HTTP connection
   if (!*req_uri)
   {
     DEBUG_puts("1httpReadRequest: No request URI.");
-    _cupsSetError(IPP_STATUS_ERROR_INTERNAL, _("No request URI."), 1);
+    _cupsSetError(IPP_STATUS_ERROR_INTERNAL, _("No request URI."), true);
     return (HTTP_STATE_ERROR);
   }
 
@@ -2065,7 +2079,7 @@ httpReadRequest(http_t *http,		// I - HTTP connection
   if (!*req_version)
   {
     DEBUG_puts("1httpReadRequest: No request protocol version.");
-    _cupsSetError(IPP_STATUS_ERROR_INTERNAL, _("No request protocol version."), 1);
+    _cupsSetError(IPP_STATUS_ERROR_INTERNAL, _("No request protocol version."), true);
     return (HTTP_STATE_ERROR);
   }
 
@@ -2138,7 +2152,7 @@ httpReadRequest(http_t *http,		// I - HTTP connection
   else
   {
     DEBUG_printf("1httpReadRequest: Unknown method \"%s\".", req_method);
-    _cupsSetError(IPP_STATUS_ERROR_INTERNAL, _("Unknown request method."), 1);
+    _cupsSetError(IPP_STATUS_ERROR_INTERNAL, _("Unknown request method."), true);
     return (HTTP_STATE_UNKNOWN_METHOD);
   }
 
@@ -2157,7 +2171,7 @@ httpReadRequest(http_t *http,		// I - HTTP connection
   else
   {
     DEBUG_printf("1httpReadRequest: Unknown version \"%s\".", req_version);
-    _cupsSetError(IPP_STATUS_ERROR_INTERNAL, _("Unknown request version."), 1);
+    _cupsSetError(IPP_STATUS_ERROR_INTERNAL, _("Unknown request version."), true);
     return (HTTP_STATE_UNKNOWN_VERSION);
   }
 
@@ -4288,7 +4302,7 @@ http_tls_upgrade(http_t *http)		// I - HTTP connection
     // Server does not support HTTP upgrade...
     DEBUG_puts("5http_tls_upgrade: Server does not support HTTP upgrade!");
 
-    _cupsSetError(IPP_STATUS_ERROR_CUPS_PKI, _("Encryption is not supported."), 1);
+    _cupsSetError(IPP_STATUS_ERROR_CUPS_PKI, _("Encryption is not supported."), true);
     httpAddrClose(NULL, http->fd);
 
     http->fd = -1;

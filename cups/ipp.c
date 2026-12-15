@@ -1734,6 +1734,7 @@ ippDeleteAttribute(
 {
   ipp_attribute_t	*current,	// Current attribute
 			*prev;		// Previous attribute
+  size_t		i;		// Looping var
 
 
   DEBUG_printf("ippDeleteAttribute(ipp=%p, attr=%p(%s))", (void *)ipp, (void *)attr, attr ? attr->name : "(null)");
@@ -1766,6 +1767,20 @@ ippDeleteAttribute(
 
     if (!current)
       return;
+
+    // Invalidate cached pointers to the attribute we are about to free so that
+    // later iteration or value changes don't reference freed memory...
+    if (ipp->current == attr)
+      ipp->current = prev;
+
+    if (ipp->prev == attr)
+      ipp->prev = NULL;
+
+    for (i = 0; i < _IPP_MAX_FIND; i ++)
+    {
+      if (ipp->fstack[i].attr == attr)
+	ipp->fstack[i].attr = prev;
+    }
   }
 
   // Free memory used by the attribute...
@@ -6076,7 +6091,7 @@ ipp_regex_begin(void)
 		     "|"
 		     "[a-z]{1,3}(-[a-z][0-9]{2,8}){1,2}"// grandfathered
 		     ")$",
-		     REG_NOSUB | REG_EXTENDED)) != 0)
+		     REG_NOSUB | REG_EXTENDED | REG_ICASE)) != 0)
     {
       char	temp[256];		// Temporary error string
 
@@ -6092,14 +6107,14 @@ ipp_regex_begin(void)
     // the easiest way to check the values...
     if ((r = regcomp(&mime_regex,
 		     "^"
-		     "[-a-zA-Z0-9!#$&.+^_]{1,127}"	// type-name
+		     "[-a-z0-9!#$&.+^_]{1,127}"	// type-name
 		     "/"
-		     "[-a-zA-Z0-9!#$&.+^_]{1,127}"	// subtype-name
-		     "(;[-a-zA-Z0-9!#$&.+^_]{1,127}="	// argument=
-		     "([-a-zA-Z0-9!#$&.+^_]{1,127}|\"[^\"]*\"))*"
+		     "[-a-z0-9!#$&.+^_]{1,127}"	// subtype-name
+		     "(;[-a-z0-9!#$&.+^_]{1,127}="	// argument=
+		     "([-a-z0-9!#$&.+^_]{1,127}|\"[^\"]*\"))*"
 							// value
 		     "$",
-		     REG_NOSUB | REG_EXTENDED)) != 0)
+		     REG_NOSUB | REG_EXTENDED | REG_ICASE)) != 0)
     {
       char	temp[256];		// Temporary error string
 
