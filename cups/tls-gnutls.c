@@ -390,8 +390,6 @@ cupsCreateCredentials(
   if (root_crt && root_key)
   {
     gnutls_x509_crt_sign(crt, root_crt, root_key);
-    gnutls_x509_crt_deinit(root_crt);
-    gnutls_x509_privkey_deinit(root_key);
   }
   else
   {
@@ -410,6 +408,15 @@ cupsCreateCredentials(
   {
     DEBUG_printf("1cupsCreateCredentials: Writing public key and X.509 certificate to \"%s\".", crtfile);
     cupsFileWrite(fp, (char *)buffer, bytes);
+
+    if (root_crt && root_key)
+    {
+      // Add the root certificate to make a chain...
+      bytes = sizeof(buffer);
+      if (gnutls_x509_crt_export(root_crt, GNUTLS_X509_FMT_PEM, buffer, &bytes) >= 0)
+        cupsFileWrite(fp, (char *)buffer, bytes);
+    }
+
     cupsFileClose(fp);
   }
   else
@@ -465,6 +472,10 @@ cupsCreateCredentials(
     gnutls_x509_privkey_deinit(key);
   if (pubkey)
     gnutls_pubkey_deinit(pubkey);
+  if (root_crt)
+    gnutls_x509_crt_deinit(root_crt);
+  if (root_key)
+    gnutls_x509_privkey_deinit(root_key);
 
   return (ret);
 }
@@ -1347,6 +1358,12 @@ cupsSignCredentialsRequest(
   {
     DEBUG_printf("1cupsSignCredentialsRequest: Writing public key and X.509 certificate to \"%s\".", crtfile);
     cupsFileWrite(fp, (char *)buffer, bytes);
+
+    // Add the root certificate to make a chain...
+    bytes = sizeof(buffer);
+    if (gnutls_x509_crt_export(root_crt, GNUTLS_X509_FMT_PEM, buffer, &bytes) >= 0)
+      cupsFileWrite(fp, (char *)buffer, bytes);
+
     cupsFileClose(fp);
   }
   else
