@@ -247,7 +247,7 @@ DEFINE IPP_URI_REGEX "/^ipps?://.+$$/"
     EXPECT operations-supported WITH-VALUE 0x0011 IF-DEFINED PRINTER_HAS_PAUSE_PRINTER # Must have Resume-Printer, too
     EXPECT operations-supported WITH-VALUE 0x0011 DEFINE-MATCH PRINTER_HAS_RESUME_PRINTER # Resume-Printer
     EXPECT operations-supported WITH-VALUE 0x0010 IF-DEFINED PRINTER_HAS_RESUME_PRINTER # Must have Pause-Printer, too
-    EXPECT operations-supported WITH-VALUE 0x0012 DEFINE-MATCH PRINTER_HAS_PURGE_JOBS # Purge-Jobs
+    EXPECT operations-supported WITH-VALUE 0x0012 DEFINE-MATCH PRINTER_HAS_PURGE_JOBS DISPLAY-WARNING "The Purge-Jobs operation is DEPRECATED and SHOULD NOT be implemented any longer." # Purge-Jobs
 
     # Job template attributes
     EXPECT copies-supported DEFINE-MATCH PRINTER_HAS_COPIES
