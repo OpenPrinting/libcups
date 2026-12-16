@@ -226,13 +226,13 @@ DEFINE IPP_URI_REGEX "/^ipps?://.+$$/"
     # Operations
     EXPECT operations-supported OF-TYPE enum IN-GROUP printer-attributes-tag
     EXPECT operations-supported WITH-VALUE 0x0002 # Print-Job
-    EXPECT operations-supported WITH-VALUE 0x0003 DEFINE-MATCH PRINTER_HAS_PRINT_URI # Print-URI
+    EXPECT operations-supported WITH-VALUE 0x0003 DEFINE-MATCH PRINTER_HAS_PRINT_URI DISPLAY-WARNING "The Print-URI operation is DEPRECATED and SHOULD NOT be implemented any longer." # Print-URI
     EXPECT operations-supported WITH-VALUE 0x0004 # Validate-Job
     EXPECT operations-supported WITH-VALUE 0x0005 DEFINE-MATCH PRINTER_HAS_CREATE_JOB # Create-Job
     EXPECT operations-supported WITH-VALUE 0x0006 DEFINE-MATCH PRINTER_HAS_SEND_DOCUMENT # Send-Document
     EXPECT operations-supported WITH-VALUE 0x0006 IF-DEFINED PRINTER_HAS_CREATE_JOB # Must have Send-Document, too
     EXPECT operations-supported WITH-VALUE 0x0005 IF-DEFINED PRINTER_HAS_SEND_DOCUMENT # Must have Create-Job, too
-    EXPECT operations-supported WITH-VALUE 0x0007 DEFINE-MATCH PRINTER_HAS_SEND_URI # Send-URI
+    EXPECT operations-supported WITH-VALUE 0x0007 DEFINE-MATCH PRINTER_HAS_SEND_URI DISPLAY-WARNING "The Send-URI operation is DEPRECATED and SHOULD NOT be implemented any longer." # Send-URI
     EXPECT operations-supported WITH-VALUE 0x0005 IF-DEFINED PRINTER_HAS_SEND_URI # Must have Create-Job, too
     EXPECT operations-supported WITH-VALUE 0x0008 # Cancel-Job
     EXPECT operations-supported WITH-VALUE 0x0009 # Get-Job-Attributes

@@ -866,7 +866,7 @@ alloc_data(void)
   data->def_transfer   = IPPTOOL_TRANSFER_AUTO;
   data->def_version    = 20;
   data->errors         = cupsArrayNew(NULL, NULL, NULL, 0, _cupsArrayStrdup, _cupsArrayFree);
-  data->warnings       = cupsArrayNew(_cupsArrayStrcmp, NULL, NULL, 0, _cupsArrayStrdup, _cupsArrayFree);
+  data->warnings       = cupsArrayNew(NULL, NULL, NULL, 0, _cupsArrayStrdup, _cupsArrayFree);
   data->pass           = true;
   data->prev_pass      = true;
   data->request_id     = (cupsGetRand() % 1000) * 137 + 1;
@@ -1944,7 +1944,7 @@ do_test(ipp_file_t     *f,		// I - IPP data file
 	    if (data->statuses[i].define_match)
 	      ippFileSetVar(data->parent, data->statuses[i].define_match, "1");
 
-	    if (data->statuses[i].display_warning && !cupsArrayFind(data->warnings, data->statuses[i].display_warning))
+	    if (data->statuses[i].display_warning)
 	      cupsArrayAdd(data->warnings, data->statuses[i].display_warning);
 	  }
 	  else
@@ -2179,8 +2179,7 @@ do_test(ipp_file_t     *f,		// I - IPP data file
 
 	  if (found && expect->display_warning)
 	  {
-	    if (!cupsArrayFind(data->warnings, expect->display_warning))
-	      cupsArrayAdd(data->warnings, expect->display_warning);
+	    cupsArrayAdd(data->warnings, expect->display_warning);
 
 	    exp_pass = true;
 	  }
@@ -5905,13 +5904,15 @@ token_cb(ipp_file_t     *f,		// I - IPP file data
 	return (false);
       }
 
+      ippFileExpandVars(f, value, temp, sizeof(value));
+
       if (data->last_expect)
       {
-	data->last_expect->display_warning = strdup(temp);
+	data->last_expect->display_warning = strdup(value);
       }
       else if (data->last_status)
       {
-	data->last_status->display_warning = strdup(temp);
+	data->last_status->display_warning = strdup(value);
       }
       else
       {
