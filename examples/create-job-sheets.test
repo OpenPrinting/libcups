@@ -7,7 +7,7 @@
 	OPERATION Create-Job
 
 	# Attributes, starting in the operation group...
-	GROUP operation-attributes-test
+	GROUP operation-attributes-tag
 	ATTR charset attributes-charset utf-8
 	ATTR language attributes-natural-language en
 	ATTR uri printer-uri $uri
@@ -34,7 +34,7 @@
 	OPERATION Send-Document
 
 	# Attributes, starting in the operation group...
-	GROUP operation-attributes-test
+	GROUP operation-attributes-tag
 	ATTR charset attributes-charset utf-8
 	ATTR language attributes-natural-language en
 	ATTR uri printer-uri $uri
