@@ -496,6 +496,19 @@ or
 
 ).
 </p>
+    <p style="margin-left: 2.5em; text-indent: -2.5em;"><strong>OCCURS </strong><em>NUMBER</em><br>
+</p>
+    <p style="margin-left: 2.5em; text-indent: -2.5em;"><strong>OCCURS &gt;</strong><em>NUMBER</em><br>
+</p>
+    <p style="margin-left: 2.5em; text-indent: -2.5em;"><strong>OCCURS &lt;</strong><em>NUMBER</em><br>
+Requires the
+<strong>EXPECT</strong>
+attribute to occur exactly, more than, or less than the specified number of times in the response.
+For example, &quot;EXPECT-ALL ?job-id OCCURS &lt;11&quot; requires that no more than 10 jobs are returned.
+Use the
+<strong>COUNT</strong>
+predicate to check the number of values in an attribute.
+</p>
     <p style="margin-left: 2.5em; text-indent: -2.5em;"><strong>OF-TYPE </strong><em>TAG</em>[<strong>(</strong><em>LIMITS</em><strong>)|</strong>...<strong>|</strong><em>TAG</em>]<br>
 Requires the
 <strong>EXPECT</strong>
