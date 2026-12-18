@@ -97,6 +97,9 @@ option to see the list of supported color spaces and bit depths.
 .TP 5
 .B \-v
 Increases the verbosity for any diagnostics.
+At the first level of verbosity,
+.B ipptransform
+also logs the job options it will use, including the default values used for unspecified options, as "DEBUG" messages.
 .SH NAMED OPTIONS
 The following named options are supported:
 .TP 5
@@ -201,6 +204,14 @@ Specifies the relative vertical offset for back sides in hundredths of millimete
 .B ipptransform
 sends all messages to the standard error.
 Each message is prefixed with "ERROR", "INFO", or "DEBUG" depending on the level of verbosity.
+When run with the
+.B \-v
+option or with "SERVER_LOGLEVEL" set to "info" or "debug", the job options that will be used are logged as "DEBUG: Using NAME=VALUE" messages, for example:
+.nf
+
+    DEBUG: Using media=iso_a4_210x297mm (default)
+    DEBUG: Using sides=one-sided
+.fi
 .SH EXIT STATUS
 The
 .B ipptransform
