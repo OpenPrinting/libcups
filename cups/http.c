@@ -24,6 +24,13 @@
 
 
 //
+// Local constants...
+//
+
+#define _HTTP_TRACE_MAX	16384		// Maximum bytes per trace file record
+
+
+//
 // Local functions...
 //
 
@@ -43,6 +50,7 @@ static off_t		http_set_length(http_t *http);
 static void		http_set_timeout(int fd, double timeout);
 static void		http_set_wait(http_t *http);
 static bool		http_tls_upgrade(http_t *http);
+static void		http_trace_file_cb(http_t *http, bool outgoing, const char *data, size_t datalen, void *fp);
 static ssize_t		http_write(http_t *http, const char *buffer, size_t length);
 static ssize_t		http_write_chunk(http_t *http, const char *buffer, size_t length);
 static bool		http_write_header(http_t *http, http_field_t field, const char *value);
@@ -313,6 +321,9 @@ httpClose(http_t *http)			// I - HTTP connection
   free(http->sbuffer);
 
   _httpFreeCredentials(http->tls_credentials);
+
+  if (http->trace_file)
+    cupsFileClose(http->trace_file);
 
   free(http);
 }
@@ -2479,6 +2490,104 @@ httpSetTimeout(
 
 
 //
+// 'httpSetTraceCallback()' - Set a callback for tracing HTTP traffic.
+//
+// This function sets a callback that receives a copy of all data that is sent
+// and received over a HTTP connection.  The data is the unencrypted HTTP
+// traffic (request/status lines, header fields, and message body exactly as
+// sent or received, including chunk framing and content coding) and does not
+// include any TLS protocol data.  The "outgoing" argument is `true` for data
+// that was sent and `false` for data that was received.
+//
+// ```
+// void
+// trace_cb(http_t *http, bool outgoing, const char *data, size_t datalen, void *user_data)
+// {
+//   ... "data" contains "datalen" bytes that were sent ("outgoing" is `true`) or received
+// }
+// ```
+//
+// Pass `NULL` for the "cb" argument to stop tracing.  Setting a trace callback
+// replaces any trace file set with @link httpSetTraceFile@.
+//
+
+void
+httpSetTraceCallback(
+    http_t          *http,		// I - HTTP connection
+    http_trace_cb_t cb,			// I - Callback function or `NULL` for none
+    void            *cb_data)		// I - Callback data pointer
+{
+  if (!http)
+    return;
+
+  if (http->trace_file)
+  {
+    cupsFileClose(http->trace_file);
+    http->trace_file = NULL;
+  }
+
+  http->trace_cb   = cb;
+  http->trace_data = cb_data;
+}
+
+
+//
+// 'httpSetTraceFile()' - Log all HTTP traffic to a file.
+//
+// This function logs a copy of all data that is sent and received over a HTTP
+// connection to the named file.  The data is the unencrypted HTTP traffic, so
+// a trace file can be used to analyze the HTTP and IPP traffic of a TLS
+// connection without sharing any encryption keys.  The file is opened for
+// appending.  Pass `NULL` for the "filename" argument to stop tracing.
+//
+// Each write or read is logged as a line starting with "O" (outgoing) or "I"
+// (incoming) and the current UTC time, followed by a hex dump of the data:
+//
+// ```
+// O 20:15:42.123456
+// 000000 50 4f 53 54 20 2f 69 70 70 2f 70 72 69 6e 74 20  |POST /ipp/print |
+// ...
+// ```
+//
+// This is the format used by the Wireshark `text2pcap` program, so a trace file
+// can be converted to a capture file with fake TCP headers and then opened in
+// Wireshark, for example:
+//
+// ```
+// text2pcap -D -t "%H:%M:%S.%f" -T 50000,631 trace.txt trace.pcapng
+// ```
+//
+// Setting a trace file replaces any trace callback set with
+// @link httpSetTraceCallback@.
+//
+
+bool					// O - `true` on success, `false` on error
+httpSetTraceFile(http_t     *http,	// I - HTTP connection
+                 const char *filename)	// I - Filename or `NULL` to stop tracing
+{
+  cups_file_t	*fp;			// Trace file
+
+
+  if (!http)
+    return (false);
+
+  httpSetTraceCallback(http, NULL, NULL);
+
+  if (!filename)
+    return (true);
+
+  if ((fp = cupsFileOpen(filename, "a")) == NULL)
+    return (false);
+
+  http->trace_cb   = http_trace_file_cb;
+  http->trace_data = fp;
+  http->trace_file = fp;
+
+  return (true);
+}
+
+
+//
 // 'httpShutdown()' - Shutdown one side of a HTTP connection.
 //
 
@@ -3835,6 +3944,10 @@ http_read(http_t *http,			// I - HTTP connection
   while (bytes < 0);
 
   DEBUG_printf("8http_read: Read " CUPS_LLFMT " bytes into buffer.", CUPS_LLCAST bytes);
+
+  if (bytes > 0 && http->trace_cb)
+    (http->trace_cb)(http, /*outgoing*/false, buffer, (size_t)bytes, http->trace_data);
+
 #ifdef DEBUG
   if (bytes > 0)
     http_debug_hex("http_read", buffer, (int)bytes);
@@ -4315,6 +4428,80 @@ http_tls_upgrade(http_t *http)		// I - HTTP connection
 
 
 //
+// 'http_trace_file_cb()' - Log HTTP traffic to a trace file.
+//
+
+static void
+http_trace_file_cb(
+    http_t      *http,			// I - HTTP connection
+    bool        outgoing,		// I - `true` if sent, `false` if received
+    const char  *data,			// I - Data
+    size_t      datalen,		// I - Length of data
+    void        *fp)			// I - Trace file
+{
+  size_t	i, j;			// Looping vars
+  int		ch;			// Current character
+  struct timeval curtime;		// Current time
+  char		line[100],		// Line buffer
+		*ptr;			// Pointer into line
+
+
+  (void)http;
+
+  gettimeofday(&curtime, NULL);
+
+  for (i = 0; i < datalen; i += 16)
+  {
+    if ((i % _HTTP_TRACE_MAX) == 0)
+    {
+      // Start a new record - large writes are split into multiple records so
+      // that each one fits in a single packet when converted with text2pcap...
+      if (i > 0)
+        cupsFilePuts(fp, "\n");
+
+      cupsFilePrintf(fp, "%c %02d:%02d:%02d.%06d\n", outgoing ? 'O' : 'I', (int)((curtime.tv_sec / 3600) % 24), (int)((curtime.tv_sec / 60) % 60), (int)(curtime.tv_sec % 60), (int)curtime.tv_usec);
+    }
+
+    snprintf(line, sizeof(line), "%06x", (unsigned)(i % _HTTP_TRACE_MAX));
+    ptr = line + 6;
+
+    for (j = 0; j < 16; j ++, ptr += 3)
+    {
+      if ((i + j) < datalen)
+        snprintf(ptr, 4, " %02x", data[i + j] & 255);
+      else
+        memcpy(ptr, "   ", 4);
+    }
+
+    // The text is enclosed in "|" characters, like "hexdump -C" output, so that
+    // text2pcap does not mistake text like "ed" for hex bytes on short lines...
+    *ptr++ = ' ';
+    *ptr++ = ' ';
+    *ptr++ = '|';
+
+    for (j = 0; j < 16 && (i + j) < datalen; j ++)
+    {
+      ch = data[i + j] & 255;
+
+      if (ch < ' ' || ch >= 127)
+        ch = '.';
+
+      *ptr++ = (char)ch;
+    }
+
+    *ptr++ = '|';
+    *ptr++ = '\n';
+    *ptr   = '\0';
+
+    cupsFilePuts(fp, line);
+  }
+
+  cupsFilePuts(fp, "\n");
+  cupsFileFlush(fp);
+}
+
+
+//
 // 'http_write()' - Write a buffer to a HTTP connection.
 //
 
@@ -4423,6 +4610,9 @@ http_write(http_t     *http,		// I - HTTP connection
 
       return (-1);
     }
+
+    if (bytes > 0 && http->trace_cb)
+      (http->trace_cb)(http, /*outgoing*/true, buffer, (size_t)bytes, http->trace_data);
 
     buffer += bytes;
     tbytes += bytes;

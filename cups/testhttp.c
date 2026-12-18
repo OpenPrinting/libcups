@@ -22,6 +22,7 @@
 
 #include "cups-private.h"
 #include "test-internal.h"
+#include <sys/stat.h>
 
 
 //
@@ -281,6 +282,9 @@ static const char * const base64_tests[][2] =
 //
 
 static bool	test_date(time_t t);
+static bool	test_trace(void);
+static void	trace_cb(http_t *http, bool outgoing, const char *data, size_t datalen, void *user_data);
+static bool	trace_read_file(const char *filename, char *outdata, size_t *outlen, char *indata, size_t *inlen, int *records);
 
 
 //
@@ -574,6 +578,10 @@ main(int  argc,				// I - Number of command-line arguments
     }
     else
       testEndMessage(true, "%s", buffer);
+
+    // httpSetTraceCallback/File
+    if (!test_trace())
+      failures ++;
 
     // httpConnectURI
     testBegin("httpConnectURI(\"ipp://127.0.0.1:631/ipp/print\", require_ca=true)");
@@ -1045,4 +1053,373 @@ test_date(time_t t)			// I - Time in seconds since Jan 1, 1970
     testEndMessage(false, "got %lu, expected %lu", (unsigned long)timeval, (unsigned long)t);
     return (false);
   }
+}
+
+
+//
+// Trace test data...
+//
+
+typedef struct trace_data_s		// Trace callback data
+{
+  char		outdata[32768],		// Outgoing data
+		indata[32768];		// Incoming data
+  size_t	outlen,			// Length of outgoing data
+		inlen;			// Length of incoming data
+  bool		overflow;		// Did a buffer overflow?
+} trace_data_t;
+
+
+//
+// 'test_trace()' - Test httpSetTraceCallback and httpSetTraceFile.
+//
+// This test connects to a listening socket on the loopback interface, traces
+// the client connection to a file and the server connection to a callback, and
+// then compares the traced data with the data that was actually sent.
+//
+
+static bool				// O - `true` on success, `false` on failure
+test_trace(void)
+{
+  bool		ret = false;		// Return value
+  int		lfd = -1;		// Listening socket
+  http_addr_t	addr;			// Listen address
+  socklen_t	addrlen;		// Length of address
+  int		port;			// Listening port
+  http_t	*client = NULL,		// Client connection
+		*server = NULL;		// Server connection
+  cups_file_t	*fp;			// Temporary file
+  char		filename[1024],		// Trace filename
+		line[1024],		// Line from connection
+		*sent = NULL,		// Data the client sent
+		*traced = NULL;		// Data traced to the file
+  size_t	sentlen = 0,		// Length of data sent
+		tracedlen,		// Length of traced outgoing data
+		tinlen;			// Length of traced incoming data
+  char		tin[256];		// Traced incoming data
+  int		i,			// Looping var
+		records;		// Number of records in the trace file
+  trace_data_t	*data = NULL;		// Server trace data
+  struct stat	fileinfo;		// Trace file information
+  off_t		filesize;		// Size of trace file
+  static const char *response = "HTTP/1.1 200 OK\r\n";
+					// Server response line
+
+
+  testBegin("httpSetTraceCallback/File");
+
+  // Create an empty trace file...
+  if ((fp = cupsCreateTempFile("testhttp", ".txt", filename, sizeof(filename))) == NULL)
+  {
+    testEndMessage(false, "cupsCreateTempFile: %s", cupsGetErrorString());
+    return (false);
+  }
+  cupsFileClose(fp);
+
+  // Bad filenames must fail...
+  if (httpSetTraceFile(NULL, filename))
+  {
+    testEndMessage(false, "httpSetTraceFile(NULL, ...) returned true");
+    goto done;
+  }
+
+  // Listen on an ephemeral loopback port...
+  memset(&addr, 0, sizeof(addr));
+  addr.ipv4.sin_family      = AF_INET;
+  addr.ipv4.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+
+  if ((lfd = httpAddrListen(&addr, 0)) < 0)
+  {
+    testEndMessage(false, "httpAddrListen: %s", cupsGetErrorString());
+    goto done;
+  }
+
+  addrlen = sizeof(addr);
+  if (getsockname(lfd, (struct sockaddr *)&addr, &addrlen))
+  {
+    testEndMessage(false, "getsockname: %s", strerror(errno));
+    goto done;
+  }
+
+  port = httpAddrGetPort(&addr);
+
+  // Connect and accept...
+  if ((client = httpConnect("127.0.0.1", port, /*addrlist*/NULL, AF_INET, HTTP_ENCRYPTION_NEVER, /*blocking*/true, /*msec*/30000, /*cancel*/NULL)) == NULL)
+  {
+    testEndMessage(false, "httpConnect(127.0.0.1:%d): %s", port, cupsGetErrorString());
+    goto done;
+  }
+
+  if ((server = httpAcceptConnection(lfd, /*blocking*/true)) == NULL)
+  {
+    testEndMessage(false, "httpAcceptConnection: %s", cupsGetErrorString());
+    goto done;
+  }
+
+  if (httpSetTraceFile(client, "/nonexistent-dir/trace.txt"))
+  {
+    testEndMessage(false, "httpSetTraceFile(\"/nonexistent-dir/trace.txt\") returned true");
+    goto done;
+  }
+
+  if (!httpSetTraceFile(client, filename))
+  {
+    testEndMessage(false, "httpSetTraceFile(\"%s\"): %s", filename, strerror(errno));
+    goto done;
+  }
+
+  if ((data = calloc(1, sizeof(trace_data_t))) == NULL || (sent = malloc(32768)) == NULL || (traced = malloc(32768)) == NULL)
+  {
+    testEndMessage(false, "Unable to allocate memory.");
+    goto done;
+  }
+
+  httpSetTraceCallback(server, trace_cb, data);
+
+  // Send a request line and 19800 bytes of text, which are written with a
+  // single flush and must be split into two records in the trace file...
+  sentlen = (size_t)snprintf(sent, 32768, "GET /trace HTTP/1.1\r\n");
+
+  for (i = 0; i < 200; i ++)
+    sentlen += (size_t)snprintf(sent + sentlen, 32768 - sentlen, "%097d\r\n", i);
+
+  if (httpPrintf(client, "GET /trace HTTP/1.1\r\n") < 0 || httpPrintf(client, "%s", sent + 21) < 0 || httpFlushWrite(client) < 0)
+  {
+    testEndMessage(false, "httpPrintf(client): %s", strerror(httpGetError(client)));
+    goto done;
+  }
+
+  // Read everything on the server side and send a response...
+  for (i = 0; i < 201; i ++)
+  {
+    if (!httpGets(server, line, sizeof(line)))
+    {
+      testEndMessage(false, "httpGets(server) failed on line %d: %s", i + 1, strerror(httpGetError(server)));
+      goto done;
+    }
+  }
+
+  if (httpPrintf(server, "%s", response) < 0 || httpFlushWrite(server) < 0)
+  {
+    testEndMessage(false, "httpPrintf(server): %s", strerror(httpGetError(server)));
+    goto done;
+  }
+
+  if (!httpGets(client, line, sizeof(line)) || strcmp(line, "HTTP/1.1 200 OK"))
+  {
+    testEndMessage(false, "httpGets(client) got \"%s\"", line);
+    goto done;
+  }
+
+  // Stop tracing, then send some more data that must not be in the file...
+  if (!httpSetTraceFile(client, NULL))
+  {
+    testEndMessage(false, "httpSetTraceFile(NULL) returned false");
+    goto done;
+  }
+
+  if (stat(filename, &fileinfo))
+  {
+    testEndMessage(false, "stat(\"%s\"): %s", filename, strerror(errno));
+    goto done;
+  }
+
+  filesize = fileinfo.st_size;
+
+  httpPrintf(client, "NOT TRACED\r\n");
+  httpFlushWrite(client);
+  httpGets(server, line, sizeof(line));
+
+  if (stat(filename, &fileinfo) || fileinfo.st_size != filesize)
+  {
+    testEndMessage(false, "trace file changed after httpSetTraceFile(NULL)");
+    goto done;
+  }
+
+  // Check the server callback data...
+  if (data->overflow)
+  {
+    testEndMessage(false, "too much data traced by callback");
+    goto done;
+  }
+  else if (data->inlen != (sentlen + 12) || memcmp(data->indata, sent, sentlen) || memcmp(data->indata + sentlen, "NOT TRACED\r\n", 12))
+  {
+    testEndMessage(false, "callback got %u incoming bytes, expected %u", (unsigned)data->inlen, (unsigned)(sentlen + 12));
+    goto done;
+  }
+  else if (data->outlen != strlen(response) || memcmp(data->outdata, response, data->outlen))
+  {
+    testEndMessage(false, "callback got %u outgoing bytes, expected %u", (unsigned)data->outlen, (unsigned)strlen(response));
+    goto done;
+  }
+
+  // Check the trace file...
+  tracedlen = 32768;
+  tinlen    = sizeof(tin);
+
+  if (!trace_read_file(filename, traced, &tracedlen, tin, &tinlen, &records))
+  {
+    testEndMessage(false, "unable to parse trace file \"%s\"", filename);
+    goto done;
+  }
+  else if (tracedlen != sentlen || memcmp(traced, sent, sentlen))
+  {
+    testEndMessage(false, "trace file has %u outgoing bytes, expected %u", (unsigned)tracedlen, (unsigned)sentlen);
+    goto done;
+  }
+  else if (tinlen != strlen(response) || memcmp(tin, response, tinlen))
+  {
+    testEndMessage(false, "trace file has %u incoming bytes, expected %u", (unsigned)tinlen, (unsigned)strlen(response));
+    goto done;
+  }
+  else if (records < 3)
+  {
+    // At least 2 for the 19821 bytes that were sent (records are limited to
+    // 16k) and 1 for the response...
+    testEndMessage(false, "trace file has %d records, expected at least 3", records);
+    goto done;
+  }
+
+  testEndMessage(true, "%u bytes out, %u bytes in, %d records", (unsigned)tracedlen, (unsigned)tinlen, records);
+  ret = true;
+
+  done:
+
+  httpClose(client);
+  httpClose(server);
+
+  if (lfd >= 0)
+    httpAddrClose(NULL, lfd);
+
+  unlink(filename);
+  free(data);
+  free(sent);
+  free(traced);
+
+  return (ret);
+}
+
+
+//
+// 'trace_cb()' - Save traced data.
+//
+
+static void
+trace_cb(http_t     *http,		// I - HTTP connection
+         bool       outgoing,		// I - `true` if sent, `false` if received
+         const char *data,		// I - Data
+         size_t     datalen,		// I - Length of data
+         void       *user_data)		// I - Trace data
+{
+  trace_data_t	*td = (trace_data_t *)user_data;
+					// Trace data
+  char		*buffer = outgoing ? td->outdata : td->indata;
+					// Buffer
+  size_t	*len = outgoing ? &td->outlen : &td->inlen;
+					// Length of data in buffer
+
+
+  (void)http;
+
+  if ((*len + datalen) > sizeof(td->outdata))
+  {
+    td->overflow = true;
+    return;
+  }
+
+  memcpy(buffer + *len, data, datalen);
+  *len += datalen;
+}
+
+
+//
+// 'trace_read_file()' - Read the data in a trace file.
+//
+// Each record starts with "O" or "I" and a timestamp, followed by hex dump lines
+// whose offsets start at 0 and must not exceed 16k.
+//
+
+static bool				// O - `true` on success, `false` on error
+trace_read_file(const char *filename,	// I  - Trace filename
+                char       *outdata,	// I  - Outgoing data buffer
+                size_t     *outlen,	// IO - Size of buffer/length of outgoing data
+                char       *indata,	// I  - Incoming data buffer
+                size_t     *inlen,	// IO - Size of buffer/length of incoming data
+                int        *records)	// O  - Number of records
+{
+  cups_file_t	*fp;			// Trace file
+  char		line[1024],		// Line from file
+		*ptr,			// Pointer into line
+		*buffer = NULL;		// Current buffer
+  size_t	bufsize = 0,		// Size of current buffer
+		*buflen = NULL,		// Length of data in current buffer
+		outsize = *outlen,	// Size of outgoing buffer
+		insize = *inlen;	// Size of incoming buffer
+  unsigned	offset,			// Offset of hex dump line
+		expected = 0,		// Expected offset
+		byte;			// Byte value
+  int		i,			// Looping var
+		count;			// Number of characters scanned
+  bool		ret = true;		// Return value
+
+
+  *outlen  = 0;
+  *inlen   = 0;
+  *records = 0;
+
+  if ((fp = cupsFileOpen(filename, "r")) == NULL)
+    return (false);
+
+  while (ret && cupsFileGets(fp, line, sizeof(line)))
+  {
+    if (!line[0])
+    {
+      continue;
+    }
+    else if ((line[0] == 'O' || line[0] == 'I') && line[1] == ' ')
+    {
+      // Start of record...
+      if (line[0] == 'O')
+      {
+        buffer  = outdata;
+        bufsize = outsize;
+        buflen  = outlen;
+      }
+      else
+      {
+        buffer  = indata;
+        bufsize = insize;
+        buflen  = inlen;
+      }
+
+      expected = 0;
+      (*records) ++;
+    }
+    else if (!buffer || sscanf(line, "%6x%n", &offset, &count) != 1 || offset != expected || offset >= 16384)
+    {
+      // Bad hex dump line...
+      ret = false;
+    }
+    else
+    {
+      // Hex bytes, up to the "|" that starts the text...
+      for (i = 0, ptr = line + count; i < 16 && *ptr == ' ' && ptr[1] != ' '; i ++)
+      {
+        if (sscanf(ptr, " %2x", &byte) != 1 || *buflen >= bufsize)
+        {
+          ret = false;
+          break;
+        }
+
+        buffer[(*buflen) ++] = (char)byte;
+        ptr += 3;
+      }
+
+      expected += 16;
+    }
+  }
+
+  cupsFileClose(fp);
+
+  return (ret);
 }

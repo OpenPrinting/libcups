@@ -26,6 +26,9 @@ ipptool \- perform internet printing protocol requests
 ] [
 .B \-\-stop\-after\-include\-error
 ] [
+.B \-\-trace
+.I FILENAME
+] [
 .B \-\-user\-agent
 .I USER-AGENT
 ] [
@@ -125,6 +128,20 @@ Tells
 to stop if an error occurs in an included file. Normally
 .B ipptool
 will continue with subsequent tests after the INCLUDE directive.
+.TP 5
+\fB\-\-trace \fIFILENAME\fR
+Logs a copy of all HTTP traffic to the named file.
+The trace contains the unencrypted HTTP requests and responses, so it can be
+used to analyze the traffic of an encrypted connection without sharing any TLS
+keys.
+The file is a hex dump that can be converted to a capture file with the
+Wireshark
+.B text2pcap
+program, for example:
+.nf
+
+    text2pcap \-D \-t "%H:%M:%S.%f" \-T 50000,631 trace.txt trace.pcapng
+.fi
 .TP 5
 \fB\-\-user\-agent \fIUSER-AGENT\fR
 Specifies the HTTP User-Agent string to use.
