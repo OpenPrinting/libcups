@@ -187,6 +187,7 @@ static void	dither_gray(xform_raster_t *ras, unsigned y, unsigned char *row, siz
 static bool	generate_job_error_sheet(xform_prepare_t *p);
 static bool	generate_job_sheets(xform_prepare_t *p);
 static void	get_cell_matrix(xform_prepare_t *p, xform_page_t *outpage, size_t layout, pdfio_matrix_t cm);
+static void	log_options(ipp_options_t *options, const char *outformat);
 static void	media_to_rect(cups_media_t *size, pdfio_rect_t *media, pdfio_rect_t *crop);
 static void	*monitor_ipp(const char *device_uri);
 static void	pack_black(unsigned char *row, size_t num_pixels);
@@ -557,6 +558,9 @@ main(int  argc,				// I - Number of command-line args
 
   // Prepare a (combined) PDF file from the input files for printing...
   ipp_options = ippOptionsNew(num_options, options);
+
+  if (Verbosity)
+    log_options(ipp_options, output_type);
 
   if (!prepare_documents(num_files, files, ipp_options, sheet_back, pdf_file, sizeof(pdf_file), output_type, &pdf_pages, !strcasecmp(output_type, "application/pdf")))
   {
@@ -2255,6 +2259,121 @@ get_cell_matrix(
     cm[2][0] = cell->x1 + 0.5 * (cwidth - iwidth * scaling);
     cm[2][1] = cell->y1 + 0.5 * (cheight - iheight * scaling);
   }
+}
+
+
+//
+// 'log_options()' - Log the job options that will be used, including defaults.
+//
+
+static void
+log_options(ipp_options_t *options,	// I - IPP options
+            const char    *outformat)	// I - Output format
+{
+  size_t	i;			// Looping var
+  char		buffer[1024],		// Value buffer
+		*bufptr;		// Pointer into buffer
+  static const char * const deliveries[] =
+  {					// "page-delivery" values
+    "same-order-face-down",
+    "same-order-face-up",
+    "reverse-order-face-down",
+    "reverse-order-face-up"
+  };
+  static const char * const handlings[] =
+  {					// "multiple-document-handling" values
+    "separate-documents-collated-copies",
+    "separate-documents-uncollated-copies",
+    "single-document",
+    "single-document-new-sheet"
+  };
+  static const char * const xpositions[] =
+  {					// "x-image-position" values
+    "none",
+    "left",
+    "center",
+    "right"
+  };
+  static const char * const ypositions[] =
+  {					// "y-image-position" values
+    "none",
+    "bottom",
+    "center",
+    "top"
+  };
+  static const char * const reports[] =
+  {					// "job-error-sheet" values
+    "none",
+    "on-error",
+    "always"
+  };
+  static const char * const scalings[] =
+  {					// "print-scaling" values
+    "auto",
+    "auto-fit",
+    "fill",
+    "fit",
+    "none"
+  };
+  static const char * const septypes[] =
+  {					// "separator-sheets-type" values
+    "none",
+    "slip-sheets",
+    "start-sheet",
+    "end-sheet",
+    "both-sheets"
+  };
+
+
+  fprintf(stderr, "DEBUG: Using output format %s.\n", outformat);
+
+  fprintf(stderr, "DEBUG: Using copies=%d\n", options->copies);
+
+  for (i = 0, buffer[0] = '\0', bufptr = buffer; i < options->num_force_front_side; i ++, bufptr += strlen(bufptr))
+    snprintf(bufptr, sizeof(buffer) - (size_t)(bufptr - buffer), "%s%d", i ? "," : "", options->force_front_side[i]);
+  fprintf(stderr, "DEBUG: Using force-front-side=%s\n", buffer[0] ? buffer : "none");
+
+  fprintf(stderr, "DEBUG: Using image-orientation=%s\n", ippEnumString("orientation-requested", (int)options->image_orientation));
+  fprintf(stderr, "DEBUG: Using imposition-template=%s\n", options->imposition_template[0] ? options->imposition_template : "none");
+  fprintf(stderr, "DEBUG: Using job-error-sheet=%s\n", reports[options->job_error_sheet.report]);
+  fprintf(stderr, "DEBUG: Using job-pages-per-set=%d\n", options->job_pages_per_set);
+  fprintf(stderr, "DEBUG: Using job-sheets=%s\n", options->job_sheets);
+  fprintf(stderr, "DEBUG: Using media=%s%s\n", options->media.media, options->media_specified ? "" : " (default)");
+  fprintf(stderr, "DEBUG: Using media-col={media-size={x-dimension=%d y-dimension=%d} media-bottom-margin=%d media-left-margin=%d media-right-margin=%d media-top-margin=%d media-source=%s media-type=%s}\n", options->media.width, options->media.length, options->media.bottom, options->media.left, options->media.right, options->media.top, options->media.source[0] ? options->media.source : "auto", options->media.type[0] ? options->media.type : "auto");
+  fprintf(stderr, "DEBUG: Using multiple-document-handling=%s\n", handlings[options->multiple_document_handling]);
+  fprintf(stderr, "DEBUG: Using number-up=%d\n", options->number_up);
+  fprintf(stderr, "DEBUG: Using orientation-requested=%s\n", ippEnumString("orientation-requested", (int)options->orientation_requested));
+  fprintf(stderr, "DEBUG: Using output-bin=%s\n", options->output_bin[0] ? options->output_bin : "auto");
+  fprintf(stderr, "DEBUG: Using page-delivery=%s\n", deliveries[options->page_delivery]);
+
+  for (i = 0, buffer[0] = '\0', bufptr = buffer; i < options->num_page_ranges; i ++, bufptr += strlen(bufptr))
+  {
+    if (options->page_ranges[i].lower == options->page_ranges[i].upper)
+      snprintf(bufptr, sizeof(buffer) - (size_t)(bufptr - buffer), "%s%d", i ? "," : "", options->page_ranges[i].lower);
+    else
+      snprintf(bufptr, sizeof(buffer) - (size_t)(bufptr - buffer), "%s%d-%d", i ? "," : "", options->page_ranges[i].lower, options->page_ranges[i].upper);
+  }
+  fprintf(stderr, "DEBUG: Using page-ranges=%s\n", buffer[0] ? buffer : "all");
+
+  fprintf(stderr, "DEBUG: Using print-color-mode=%s\n", options->print_color_mode[0] ? options->print_color_mode : "auto");
+  fprintf(stderr, "DEBUG: Using print-content-optimize=%s\n", options->print_content_optimize[0] ? options->print_content_optimize : "auto");
+  fprintf(stderr, "DEBUG: Using print-quality=%s\n", options->print_quality ? ippEnumString("print-quality", (int)options->print_quality) : "normal");
+  fprintf(stderr, "DEBUG: Using print-rendering-intent=%s\n", options->print_rendering_intent[0] ? options->print_rendering_intent : "auto");
+  fprintf(stderr, "DEBUG: Using print-scaling=%s\n", scalings[options->print_scaling]);
+
+  if (options->printer_resolution[0])
+    fprintf(stderr, "DEBUG: Using printer-resolution=%dx%ddpi\n", options->printer_resolution[0], options->printer_resolution[1]);
+  else
+    fputs("DEBUG: Using printer-resolution=auto\n", stderr);
+
+  fprintf(stderr, "DEBUG: Using separator-sheets-type=%s\n", septypes[options->separator_type]);
+  fprintf(stderr, "DEBUG: Using sides=%s\n", options->sides);
+  fprintf(stderr, "DEBUG: Using x-image-position=%s\n", xpositions[options->x_image_position]);
+  fprintf(stderr, "DEBUG: Using x-side1-image-shift=%d\n", options->x_side1_image_shift);
+  fprintf(stderr, "DEBUG: Using x-side2-image-shift=%d\n", options->x_side2_image_shift);
+  fprintf(stderr, "DEBUG: Using y-image-position=%s\n", ypositions[options->y_image_position]);
+  fprintf(stderr, "DEBUG: Using y-side1-image-shift=%d\n", options->y_side1_image_shift);
+  fprintf(stderr, "DEBUG: Using y-side2-image-shift=%d\n", options->y_side2_image_shift);
 }
 
 
@@ -5636,6 +5755,13 @@ xform_setup(xform_raster_t *ras,	// I - Raster information
   {
     cupsLangPrintf(stderr, _("%s: No supported raster types are available."), Prefix);
     return (false);
+  }
+
+  if (Verbosity)
+  {
+    fprintf(stderr, "DEBUG: Using raster resolution %dx%ddpi (supported %s).\n", options->printer_resolution[0], options->printer_resolution[1], resolutions);
+    fprintf(stderr, "DEBUG: Using raster type %s (supported %s).\n", type, types);
+    fprintf(stderr, "DEBUG: Using back side transform %s.\n", sheet_back);
   }
 
   // Initialize the raster header...
