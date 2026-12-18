@@ -424,6 +424,8 @@ httpSetField
 httpSetKeepAlive
 httpSetLength
 httpSetTimeout
+httpSetTraceCallback
+httpSetTraceFile
 httpShutdown
 httpStateString
 httpStatusString

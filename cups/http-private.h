@@ -28,6 +28,7 @@
 #    define CUPS_SOCAST
 #  endif // _WIN32
 #  include "http.h"
+#  include "file.h"
 #  include "ipp-private.h"
 #  ifdef HAVE_OPENSSL
 #    include <openssl/err.h>
@@ -165,6 +166,9 @@ struct _http_s				// HTTP connection structure
   void			*timeout_data;	// User data pointer
   double		timeout_value;	// Timeout in seconds
   int			wait_value;	// httpWait value for timeout
+  http_trace_cb_t	trace_cb;	// Trace callback
+  void			*trace_data;	// Trace callback data
+  cups_file_t		*trace_file;	// Trace file, if any
   _http_coding_t	coding;		// _HTTP_CODING_xxx
   void			*stream;	// (De)compression stream
   unsigned char		*sbuffer;	// (De)compression buffer
