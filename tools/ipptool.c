@@ -104,7 +104,7 @@ typedef struct ipptool_expect_s		// Expected attribute info
   int		with_flags;		// WITH flags
   size_t	count;			// Expected count if > 0
   char		occurs_op;		// OCCURS comparison ('=', '<', '>') or nul if none
-  size_t	occurs;			// Expected number of occurrences
+  int		occurs;			// Expected number of occurrences
   ipp_tag_t	in_group;		// IN-GROUP value
 } ipptool_expect_t;
 
@@ -230,7 +230,7 @@ static void	clear_data(ipptool_test_t *data);
 static int	compare_uris(const char *a, const char *b);
 static http_t	*connect_printer(ipptool_test_t *data);
 static void	copy_hex_string(char *buffer, unsigned char *data, int datalen, size_t bufsize);
-static size_t	count_occurs(ipp_t *ipp, const char *name, ipp_tag_t group);
+static int	count_occurs(ipp_t *ipp, ipptool_expect_t *expect);
 static int	create_file(const char *filespec, const char *resource, size_t idx, char *filename, size_t filenamesize);
 static void	*do_monitor_printer_state(ipptool_test_t *data);
 static bool	do_test(ipp_file_t *file, ipptool_test_t *data);
@@ -1142,55 +1142,25 @@ copy_hex_string(char          *buffer,	// I - String buffer
 
 
 //
-// 'count_occurs()' - Count how many times an attribute occurs in a message.
+// 'count_occurs()' - Count how many times an expected attribute occurs.
 //
-// Member attributes are separated by slashes, for example
-// "media-col-database/media-size", and are counted in every collection value.
+// Only attributes that match the IN-GROUP and OF-TYPE predicates, if any, are
+// counted.
 //
 
-static size_t				// O - Number of occurrences
-count_occurs(ipp_t      *ipp,		// I - IPP message or collection
-             const char *name,		// I - Attribute name
-             ipp_tag_t  group)		// I - Group tag or `IPP_TAG_ZERO` for any
+static int				// O - Number of occurrences
+count_occurs(ipp_t            *ipp,	// I - IPP message
+             ipptool_expect_t *expect)	// I - Expected attribute
 {
-  size_t	i,			// Looping var
-		count,			// Number of collection values
-		namelen,		// Length of (parent) attribute name
-		occurs = 0;		// Number of occurrences
-  const char	*attrname,		// Current attribute name
-		*member;		// Member attribute name, if any
+  int		occurs = 0;		// Number of occurrences
   ipp_attribute_t *attr;		// Current attribute
 
 
-  if ((member = strchr(name, '/')) != NULL)
-    namelen = (size_t)(member - name);
-  else
-    namelen = strlen(name);
-
-  ippSave(ipp);
-
-  for (attr = ippGetFirstAttribute(ipp); attr; attr = ippGetNextAttribute(ipp))
+  for (attr = ippFindAttribute(ipp, expect->name, IPP_TAG_ZERO); attr; attr = ippFindNextAttribute(ipp, expect->name, IPP_TAG_ZERO))
   {
-    // Skip group separators and attributes that don't match...
-    if ((attrname = ippGetName(attr)) == NULL || strncmp(attrname, name, namelen) || attrname[namelen])
-      continue;
-
-    if (group != IPP_TAG_ZERO && ippGetGroupTag(attr) != group)
-      continue;
-
-    if (!member)
-    {
+    if ((!expect->in_group || ippGetGroupTag(attr) == expect->in_group) && expect_matches(expect, attr))
       occurs ++;
-    }
-    else if (ippGetValueTag(attr) == IPP_TAG_BEGIN_COLLECTION)
-    {
-      // Count the member attribute in each collection value...
-      for (i = 0, count = ippGetCount(attr); i < count; i ++)
-        occurs += count_occurs(ippGetCollection(attr, i), member + 1, IPP_TAG_ZERO);
-    }
   }
-
-  ippRestore(ipp);
 
   return (occurs);
 }
@@ -2043,7 +2013,7 @@ do_test(ipp_file_t     *f,		// I - IPP data file
 	{
 	  // Check the number of occurrences once for the whole response; missing
 	  // attributes are handled by the regular EXPECT checks below...
-	  size_t occurs = count_occurs(response, expect->name, expect->in_group);
+	  int occurs = count_occurs(response, expect);
 					// Number of occurrences
 
 	  if (occurs > 0 &&
@@ -2054,7 +2024,7 @@ do_test(ipp_file_t     *f,		// I - IPP data file
 	    if (expect->define_no_match)
 	      ippFileSetVar(data->parent, expect->define_no_match, "1");
 	    else if (!expect->define_match && !expect->define_value && !expect->repeat_match)
-	      add_stringf(data->errors, "EXPECTED: %s OCCURS %s%u (got %u)", expect->name, expect->occurs_op == '<' ? "<" : expect->occurs_op == '>' ? ">" : "", (unsigned)expect->occurs, (unsigned)occurs);
+	      add_stringf(data->errors, "EXPECTED: %s OCCURS %c%d (got %d)", expect->name, expect->occurs_op, expect->occurs, occurs);
 
 	    if (expect->repeat_no_match && repeat_count < expect->repeat_limit)
 	      repeat_test = true;
@@ -5960,10 +5930,10 @@ token_cb(ipp_file_t     *f,		// I - IPP file data
       ippFileExpandVars(f, value, temp, sizeof(value));
 
       ptr = value;
-      if (*ptr == '<' || *ptr == '>')
+      if (*ptr == '<' || *ptr == '=' || *ptr == '>')
         op = *ptr++;
 
-      if (!isdigit(*ptr & 255) || (occurs = strtoul(ptr, &ptr, 10)) == ULONG_MAX || *ptr)
+      if (!isdigit(*ptr & 255) || (occurs = strtoul(ptr, &ptr, 10)) > INT_MAX || *ptr)
       {
 	print_fatal_error(data, "Bad OCCURS \"%s\" on line %d of '%s'.", value, ippFileGetLineNumber(f), ippFileGetFilename(f));
 	return (false);
@@ -5972,7 +5942,7 @@ token_cb(ipp_file_t     *f,		// I - IPP file data
       if (data->last_expect)
       {
 	data->last_expect->occurs_op = op;
-	data->last_expect->occurs    = (size_t)occurs;
+	data->last_expect->occurs    = (int)occurs;
       }
       else
       {

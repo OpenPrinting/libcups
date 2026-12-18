@@ -496,7 +496,7 @@ or
 
 ).
 </p>
-    <p style="margin-left: 2.5em; text-indent: -2.5em;"><strong>OCCURS </strong><em>NUMBER</em><br>
+    <p style="margin-left: 2.5em; text-indent: -2.5em;"><strong>OCCURS </strong>[<strong>=</strong>]<em>NUMBER</em><br>
 </p>
     <p style="margin-left: 2.5em; text-indent: -2.5em;"><strong>OCCURS &gt;</strong><em>NUMBER</em><br>
 </p>
@@ -504,7 +504,12 @@ or
 Requires the
 <strong>EXPECT</strong>
 attribute to occur exactly, more than, or less than the specified number of times in the response.
-For example, &quot;EXPECT-ALL ?job-id OCCURS &lt;11&quot; requires that no more than 10 jobs are returned.
+For example, &quot;EXPECT-ALL ?job-id OCCURS &lt;11&quot; requires that no more than 10 &quot;job-id&quot; attributes are returned.
+Only attributes that match the
+<strong>IN-GROUP</strong>
+and
+<strong>OF-TYPE</strong>
+predicates, if specified, are counted.
 Use the
 <strong>COUNT</strong>
 predicate to check the number of values in an attribute.

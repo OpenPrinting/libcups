@@ -24,6 +24,7 @@
 
     # Checks that match...
     EXPECT attributes-charset OCCURS 1
+    EXPECT attributes-charset OCCURS =1
     EXPECT attributes-charset OCCURS >0
     EXPECT attributes-charset OCCURS <2
     EXPECT-ALL job-id OF-TYPE integer(1:MAX) IN-GROUP job-attributes-tag OCCURS >1
