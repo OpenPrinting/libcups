@@ -1814,7 +1814,7 @@ ippDeleteValues(
     size_t          count)		// I  - Number of values to delete
 {
   // Range check input...
-  if (!ipp || !attr || !*attr || element >= (*attr)->num_values || !count || (element + count) >= (*attr)->num_values)
+  if (!ipp || !attr || !*attr || element >= (*attr)->num_values || !count || (element + count) > (*attr)->num_values)
     return (false);
 
   // If we are deleting all values, just delete the attribute entirely.

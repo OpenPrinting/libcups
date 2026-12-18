@@ -732,6 +732,99 @@ main(int  argc,				// I - Number of command-line arguments
 
     ippDelete(request);
 
+    // Test ippDeleteValues...
+    {
+      static const int values[] = { 1, 2, 3, 4 };
+					// Integer values
+
+      request = ippNew();
+      attr    = ippAddIntegers(request, IPP_TAG_PRINTER, IPP_TAG_INTEGER, "test-integers", 4, values);
+
+      testBegin("ippDeleteValues(0, 1)");
+      if (!ippDeleteValues(request, &attr, 0, 1))
+      {
+	testEndMessage(false, "failed");
+	status = 1;
+      }
+      else if (ippGetCount(attr) != 3 || ippGetInteger(attr, 0) != 2)
+      {
+	testEndMessage(false, "got %u values, first is %d, expected 3 values, first is 2", (unsigned)ippGetCount(attr), ippGetInteger(attr, 0));
+	status = 1;
+      }
+      else
+      {
+	testEnd(true);
+      }
+
+      testBegin("ippDeleteValues(1, 2)");
+      if (!ippDeleteValues(request, &attr, 1, 2))
+      {
+	testEndMessage(false, "failed");
+	status = 1;
+      }
+      else if (ippGetCount(attr) != 1 || ippGetInteger(attr, 0) != 2)
+      {
+	testEndMessage(false, "got %u values, first is %d, expected 1 value, first is 2", (unsigned)ippGetCount(attr), ippGetInteger(attr, 0));
+	status = 1;
+      }
+      else
+      {
+	testEnd(true);
+      }
+
+      testBegin("ippDeleteValues(0, 1) of last value");
+      if (!ippDeleteValues(request, &attr, 0, 1))
+      {
+	testEndMessage(false, "failed");
+	status = 1;
+      }
+      else if (attr || ippFindAttribute(request, "test-integers", IPP_TAG_ZERO))
+      {
+	testEndMessage(false, "attribute not deleted");
+	status = 1;
+      }
+      else
+      {
+	testEnd(true);
+      }
+
+      attr = ippAddIntegers(request, IPP_TAG_PRINTER, IPP_TAG_INTEGER, "test-integers", 4, values);
+
+      testBegin("ippDeleteValues(2, 3)");
+      if (ippDeleteValues(request, &attr, 2, 3))
+      {
+	testEndMessage(false, "succeeded with out-of-range count");
+	status = 1;
+      }
+      else if (ippGetCount(attr) != 4)
+      {
+	testEndMessage(false, "got %u values, expected 4", (unsigned)ippGetCount(attr));
+	status = 1;
+      }
+      else
+      {
+	testEnd(true);
+      }
+
+      testBegin("ippDeleteValues(0, 4) of all values");
+      if (!ippDeleteValues(request, &attr, 0, 4))
+      {
+	testEndMessage(false, "failed");
+	status = 1;
+      }
+      else if (attr || ippFindAttribute(request, "test-integers", IPP_TAG_ZERO))
+      {
+	testEndMessage(false, "attribute not deleted");
+	status = 1;
+      }
+      else
+      {
+	testEnd(true);
+      }
+
+      ippDelete(request);
+    }
+
     // Read the bad collection data and confirm we get an error...
     testBegin("Read Bad Collection from Memory");
 
