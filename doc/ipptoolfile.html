@@ -461,6 +461,14 @@ Displays the specified message when the
 <strong>EXPECT</strong>
 condition matches.
 </p>
+    <p style="margin-left: 2.5em; text-indent: -2.5em;"><strong>DISPLAY-WARNING &quot;</strong><em>MESSAGE</em><strong>&quot;</strong><br>
+Displays the specified message as a warning when the
+<strong>EXPECT</strong>
+condition matches.
+A side-effect of this predicate is that this
+<strong>EXPECT</strong>
+will never fail a test.
+</p>
     <p style="margin-left: 2.5em; text-indent: -2.5em;"><strong>IF-DEFINED </strong><em>VARIABLE-NAME</em><br>
 Makes the
 <strong>EXPECT</strong>
@@ -693,6 +701,11 @@ does not match.
 A side-effect of this predicate is that this
 <strong>STATUS</strong>
 will never fail a test.
+</p>
+    <p style="margin-left: 2.5em; text-indent: -2.5em;"><strong>DISPLAY-WARNING &quot;</strong><em>MESSAGE</em><strong>&quot;</strong><br>
+Displays the specified message as a warning when the
+<strong>STATUS</strong>
+matches.
 </p>
     <p style="margin-left: 2.5em; text-indent: -2.5em;"><strong>IF-DEFINED </strong><em>VARIABLE-NAME</em><br>
 Makes the
