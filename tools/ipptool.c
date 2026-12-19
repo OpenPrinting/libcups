@@ -2177,7 +2177,7 @@ do_test(ipp_file_t     *f,		// I - IPP data file
 	  if (found && expect->display_match && (data->output == IPPTOOL_OUTPUT_TEST || (data->output == IPPTOOL_OUTPUT_PLIST && data->outfile != cupsFileStdout())))
 	    cupsFilePrintf(cupsFileStdout(), "\n%s\n\n", expect->display_match);
 
-	  if (found && expect->display_warning)
+	  if ((found || expect->not_expect) && expect->display_warning)
 	  {
 	    cupsArrayAdd(data->warnings, expect->display_warning);
 
