@@ -27,6 +27,7 @@
     EXPECT attributes-charset OCCURS =1
     EXPECT attributes-charset OCCURS >0
     EXPECT attributes-charset OCCURS <2
+    EXPECT ?no-such-attribute OCCURS 0
     EXPECT-ALL job-id OF-TYPE integer(1:MAX) IN-GROUP job-attributes-tag OCCURS >1
 
     # Checks that do not match...
@@ -34,11 +35,13 @@
     EXPECT attributes-charset OCCURS >1 DEFINE-NO-MATCH OCCURS_GREATER_OK
     EXPECT attributes-charset OCCURS <1 DEFINE-NO-MATCH OCCURS_LESS_OK
     EXPECT job-id OCCURS 1 DEFINE-MATCH OCCURS_BAD
+    EXPECT ?no-such-attribute OCCURS >0 DEFINE-NO-MATCH OCCURS_NONE_OK
 
     # These fail if any of the checks above gave the wrong result...
     EXPECT no-such-attribute IF-NOT-DEFINED OCCURS_EQUAL_OK
     EXPECT no-such-attribute IF-NOT-DEFINED OCCURS_GREATER_OK
     EXPECT no-such-attribute IF-NOT-DEFINED OCCURS_LESS_OK
+    EXPECT no-such-attribute IF-NOT-DEFINED OCCURS_NONE_OK
     EXPECT no-such-attribute IF-DEFINED OCCURS_BAD
 }
 

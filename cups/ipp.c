@@ -1913,11 +1913,7 @@ ippFindNextAttribute(ipp_t      *ipp,	// I - IPP message
 
         ipp->find->idx ++;
         if (ipp->find->idx < ipp->find->attr->num_values && ipp->find->attr->values[ipp->find->idx].collection)
-        {
-          // Restart the search in the next collection value...
-          ipp->find->attr->values[ipp->find->idx].collection->find->attr  = NULL;
-          ipp->find->attr->values[ipp->find->idx].collection->find->atend = false;
-        }
+          ipp->find->attr->values[ipp->find->idx].collection->find->attr = NULL;
       }
 
       ipp->find->attr = ipp->find->attr->next;
@@ -1966,7 +1962,7 @@ ippFindNextAttribute(ipp_t      *ipp,	// I - IPP message
         {
 	  if ((childattr = ippFindAttribute(attr->values[i].collection, child, type)) != NULL)
 	  {
-	    ipp->find->idx = i;
+	    attr->values[0].collection->find->idx = i;
 	    return (childattr);
 	  }
         }

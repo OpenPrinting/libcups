@@ -2012,11 +2012,11 @@ do_test(ipp_file_t     *f,		// I - IPP data file
 	if (expect->occurs_op)
 	{
 	  // Check the number of occurrences once for the whole response; missing
-	  // attributes are handled by the regular EXPECT checks below...
+	  // required attributes are handled by the regular EXPECT checks below...
 	  int occurs = count_occurs(response, expect);
 					// Number of occurrences
 
-	  if (occurs > 0 &&
+	  if ((occurs > 0 || expect->optional) &&
 	      ((expect->occurs_op == '=' && occurs != expect->occurs) ||
 	       (expect->occurs_op == '<' && occurs >= expect->occurs) ||
 	       (expect->occurs_op == '>' && occurs <= expect->occurs)))
@@ -5919,7 +5919,7 @@ token_cb(ipp_file_t     *f,		// I - IPP file data
     else if (!_cups_strcasecmp(token, "OCCURS"))
     {
       char		op = '=';	// Comparison operator
-      unsigned long	occurs;		// Number of occurrences
+      long		occurs;		// Number of occurrences
 
       if (!ippFileReadToken(f, temp, sizeof(temp)))
       {
@@ -5933,7 +5933,7 @@ token_cb(ipp_file_t     *f,		// I - IPP file data
       if (*ptr == '<' || *ptr == '=' || *ptr == '>')
         op = *ptr++;
 
-      if (!isdigit(*ptr & 255) || (occurs = strtoul(ptr, &ptr, 10)) > INT_MAX || *ptr)
+      if (!isdigit(*ptr & 255) || (occurs = strtol(ptr, &ptr, 10)) > INT_MAX || *ptr)
       {
 	print_fatal_error(data, "Bad OCCURS \"%s\" on line %d of '%s'.", value, ippFileGetLineNumber(f), ippFileGetFilename(f));
 	return (false);
