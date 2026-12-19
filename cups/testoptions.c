@@ -10,6 +10,26 @@
 
 #include "cups-private.h"
 #include "test-internal.h"
+#if !_WIN32
+#  include <signal.h>
+#  include <sys/wait.h>
+#  include <unistd.h>
+
+
+//
+// Local functions...
+//
+
+static void	*sp_worker(void *data);
+static bool	test_fork(void);
+
+
+//
+// Local globals...
+//
+
+static volatile bool	sp_done = false;// Stop the worker thread?
+#endif // !_WIN32
 
 
 //
@@ -139,6 +159,13 @@ main(int  argc,				// I - Number of command-line arguments
     }
     else
       testEnd(true);
+
+#if !_WIN32
+    // fork() while another thread uses the string pool
+    testBegin("fork() with string pool in use");
+    if (!test_fork())
+      status ++;
+#endif // !_WIN32
   }
   else
   {
@@ -154,3 +181,82 @@ main(int  argc,				// I - Number of command-line arguments
 
   exit (status);
 }
+
+
+#if !_WIN32
+//
+// 'sp_worker()' - Allocate and free pool strings until told to stop.
+//
+
+static void *				// O - Thread exit status
+sp_worker(void *data)			// I - Unused
+{
+  size_t	num_options;		// Number of options
+  cups_option_t	*options;		// Options
+
+
+  (void)data;
+
+  while (!sp_done)
+  {
+    options     = NULL;
+    num_options = cupsAddOption("worker", "value", 0, &options);
+    cupsFreeOptions(num_options, options);
+  }
+
+  return (NULL);
+}
+
+
+//
+// 'test_fork()' - Check that children fork()ed while another thread uses
+//                 the string pool can use it too.
+//
+
+static bool				// O - `true` on success, `false` on failure
+test_fork(void)
+{
+  cups_thread_t	thread;			// Worker thread
+  int		i,			// Looping var
+		wstatus;		// Child exit status
+  bool		ret = true;		// Return value
+  pid_t		pid;			// Child process
+  cups_option_t	*options;		// Options in the child
+
+
+  if ((thread = cupsThreadCreate(sp_worker, NULL)) == CUPS_THREAD_INVALID)
+  {
+    testEndMessage(false, "unable to create thread");
+    return (false);
+  }
+
+  for (i = 0; i < 200 && ret; i ++)
+  {
+    if ((pid = fork()) == 0)
+    {
+      alarm(5);				// A child stuck on the pool lock dies
+      options = NULL;
+      cupsAddOption("child", "value", 0, &options);
+      _exit(0);
+    }
+    else if (pid < 0)
+    {
+      testEndMessage(false, "fork: %s", strerror(errno));
+      ret = false;
+    }
+    else if (waitpid(pid, &wstatus, 0) != pid || !WIFEXITED(wstatus) || WEXITSTATUS(wstatus))
+    {
+      testEndMessage(false, "child %d of 200 hung on the string pool lock", i + 1);
+      ret = false;
+    }
+  }
+
+  sp_done = true;
+  cupsThreadWait(thread);
+
+  if (ret)
+    testEnd(true);
+
+  return (ret);
+}
+#endif // !_WIN32

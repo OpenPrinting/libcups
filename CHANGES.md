@@ -19,6 +19,8 @@ v3.0.6 - YYYY-MM-DD
   (Issue #243)
 - Fixed OpenSSL validation of commonName values containing nul bytes
   (Issue #244)
+- Fixed a hang in programs which fork while another thread uses the string pool
+  (Issue #255)
 
 
 v3.0.5 - 2026-11-27
