@@ -28,7 +28,7 @@
 // Private structures...
 //
 
-typedef void (*_cups_copyfunc_t)(void *dst, const void *src, size_t bytes);
+typedef void (*_cups_copyfunc_t)(unsigned char *dst, const unsigned char *src, size_t bytes);
 
 
 //
@@ -69,7 +69,7 @@ static const char * const cups_modes[] =
 // Local functions...
 //
 
-static void	cups_noswap_copy(void *dst, const void *src, size_t bytes);
+static void	cups_noswap_copy(unsigned char *dst, const unsigned char *src, size_t bytes);
 static ssize_t	cups_raster_io(cups_raster_t *r, unsigned char *buf, size_t bytes);
 static ssize_t	cups_raster_read(cups_raster_t *r, unsigned char *buf, size_t bytes);
 static bool	cups_raster_update(cups_raster_t *r);
@@ -1409,9 +1409,9 @@ cupsRasterWritePixels(
 
 static void
 cups_noswap_copy(
-    void       *dst,			// I - Destination
-    const void *src,			// I - Source
-    size_t     bytes)			// I - Number of bytes to swap
+    unsigned char       *dst,		// I - Destination
+    const unsigned char *src,		// I - Source
+    size_t              bytes)		// I - Number of bytes to swap
 {
   memmove(dst, src, bytes);
 }
@@ -1829,7 +1829,7 @@ cups_raster_write(
   if (r->swapped && (r->header.cupsBitsPerColor == 16 || r->header.cupsBitsPerPixel == 12 || r->header.cupsBitsPerPixel == 16))
   {
     DEBUG_puts("6cups_raster_write: Swapping bytes when writing.");
-    cf = (_cups_copyfunc_t)cups_swap_copy;
+    cf = cups_swap_copy;
   }
   else
     cf = cups_noswap_copy;
