@@ -69,6 +69,7 @@ static const char * const cups_modes[] =
 // Local functions...
 //
 
+static void	cups_noswap_copy(void *dst, const void *src, size_t bytes);
 static ssize_t	cups_raster_io(cups_raster_t *r, unsigned char *buf, size_t bytes);
 static ssize_t	cups_raster_read(cups_raster_t *r, unsigned char *buf, size_t bytes);
 static bool	cups_raster_update(cups_raster_t *r);
@@ -1403,6 +1404,20 @@ cupsRasterWritePixels(
 
 
 //
+// 'cups_noswap_copy()' - Copy bytes in raster data...
+//
+
+static void
+cups_noswap_copy(
+    void       *dst,			// I - Destination
+    const void *src,			// I - Source
+    size_t     bytes)			// I - Number of bytes to swap
+{
+  memmove(dst, src, bytes);
+}
+
+
+//
 // 'cups_raster_io()' - Read/write bytes from a context, handling interruptions.
 //
 
@@ -1817,7 +1832,7 @@ cups_raster_write(
     cf = (_cups_copyfunc_t)cups_swap_copy;
   }
   else
-    cf = (_cups_copyfunc_t)memcpy;
+    cf = cups_noswap_copy;
 
   // Allocate a write buffer as needed...
   count = r->header.cupsBytesPerLine * 2;
