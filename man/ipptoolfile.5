@@ -386,6 +386,24 @@ or
 .IR unsupported\-attributes\-tag
 ).
 .TP 5
+\fBOCCURS \fR[\fB=\fR]\fINUMBER\fR
+.TP 5
+\fBOCCURS >\fINUMBER\fR
+.TP 5
+\fBOCCURS <\fINUMBER\fR
+Requires the
+.B EXPECT
+attribute to occur exactly, more than, or less than the specified number of times in the response.
+For example, "EXPECT\-ALL ?job\-id OCCURS <11" requires that no more than 10 "job\-id" attributes are returned.
+Only attributes that match the
+.B IN\-GROUP
+and
+.B OF\-TYPE
+predicates, if specified, are counted.
+Use the
+.B COUNT
+predicate to check the number of values in an attribute.
+.TP 5
 \fBOF\-TYPE \fITAG\fR[\fB(\fILIMITS\fB)|\fR...\fB|\fITAG\fR]
 Requires the
 .B EXPECT

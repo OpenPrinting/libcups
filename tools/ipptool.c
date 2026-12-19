@@ -103,6 +103,8 @@ typedef struct ipptool_expect_s		// Expected attribute info
 		with_distinct;		// WITH-DISTINCT-VALUES?
   int		with_flags;		// WITH flags
   size_t	count;			// Expected count if > 0
+  char		occurs_op;		// OCCURS comparison ('=', '<', '>') or nul if none
+  int		occurs;			// Expected number of occurrences
   ipp_tag_t	in_group;		// IN-GROUP value
 } ipptool_expect_t;
 
@@ -228,6 +230,7 @@ static void	clear_data(ipptool_test_t *data);
 static int	compare_uris(const char *a, const char *b);
 static http_t	*connect_printer(ipptool_test_t *data);
 static void	copy_hex_string(char *buffer, unsigned char *data, int datalen, size_t bufsize);
+static int	count_occurs(ipp_t *ipp, ipptool_expect_t *expect);
 static int	create_file(const char *filespec, const char *resource, size_t idx, char *filename, size_t filenamesize);
 static void	*do_monitor_printer_state(ipptool_test_t *data);
 static bool	do_test(ipp_file_t *file, ipptool_test_t *data);
@@ -1139,6 +1142,31 @@ copy_hex_string(char          *buffer,	// I - String buffer
 
 
 //
+// 'count_occurs()' - Count how many times an expected attribute occurs.
+//
+// Only attributes that match the IN-GROUP and OF-TYPE predicates, if any, are
+// counted.
+//
+
+static int				// O - Number of occurrences
+count_occurs(ipp_t            *ipp,	// I - IPP message
+             ipptool_expect_t *expect)	// I - Expected attribute
+{
+  int		occurs = 0;		// Number of occurrences
+  ipp_attribute_t *attr;		// Current attribute
+
+
+  for (attr = ippFindAttribute(ipp, expect->name, IPP_TAG_ZERO); attr; attr = ippFindNextAttribute(ipp, expect->name, IPP_TAG_ZERO))
+  {
+    if ((!expect->in_group || ippGetGroupTag(attr) == expect->in_group) && expect_matches(expect, attr))
+      occurs ++;
+  }
+
+  return (occurs);
+}
+
+
+//
 // 'create_file()' - Create a file for content checks.
 //
 
@@ -1980,6 +2008,30 @@ do_test(ipp_file_t     *f,		// I - IPP data file
 
 	if (expect->if_not_defined && check_vars(data->parent, expect->if_not_defined, /*need_all*/false))
 	  continue;
+
+	if (expect->occurs_op)
+	{
+	  // Check the number of occurrences once for the whole response; missing
+	  // required attributes are handled by the regular EXPECT checks below...
+	  int occurs = count_occurs(response, expect);
+					// Number of occurrences
+
+	  if ((occurs > 0 || expect->optional) &&
+	      ((expect->occurs_op == '=' && occurs != expect->occurs) ||
+	       (expect->occurs_op == '<' && occurs >= expect->occurs) ||
+	       (expect->occurs_op == '>' && occurs <= expect->occurs)))
+	  {
+	    if (expect->define_no_match)
+	      ippFileSetVar(data->parent, expect->define_no_match, "1");
+	    else if (!expect->define_match && !expect->define_value && !expect->repeat_match)
+	      add_stringf(data->errors, "EXPECTED: %s OCCURS %c%d (got %d)", expect->name, expect->occurs_op, expect->occurs, occurs);
+
+	    if (expect->repeat_no_match && repeat_count < expect->repeat_limit)
+	      repeat_test = true;
+
+	    continue;
+	  }
+	}
 
 	if ((found = ippFindAttribute(response, expect->name, IPP_TAG_ZERO)) != NULL && expect->in_group && expect->in_group != ippGetGroupTag(found))
 	{
@@ -5255,6 +5307,7 @@ token_cb(ipp_file_t     *f,		// I - IPP file data
 	_cups_strcasecmp(token, "IF-DEFINED") &&
 	_cups_strcasecmp(token, "IF-NOT-DEFINED") &&
 	_cups_strcasecmp(token, "IN-GROUP") &&
+	_cups_strcasecmp(token, "OCCURS") &&
 	_cups_strcasecmp(token, "OF-TYPE") &&
 	_cups_strcasecmp(token, "REPEAT-LIMIT") &&
 	_cups_strcasecmp(token, "REPEAT-MATCH") &&
@@ -5860,6 +5913,40 @@ token_cb(ipp_file_t     *f,		// I - IPP file data
       else
       {
 	print_fatal_error(data, "DISPLAY-MATCH without a preceding EXPECT on line %d of '%s'.", ippFileGetLineNumber(f), ippFileGetFilename(f));
+	return (false);
+      }
+    }
+    else if (!_cups_strcasecmp(token, "OCCURS"))
+    {
+      char		op = '=';	// Comparison operator
+      long		occurs;		// Number of occurrences
+
+      if (!ippFileReadToken(f, temp, sizeof(temp)))
+      {
+	print_fatal_error(data, "Missing OCCURS number on line %d of '%s'.", ippFileGetLineNumber(f), ippFileGetFilename(f));
+	return (false);
+      }
+
+      ippFileExpandVars(f, value, temp, sizeof(value));
+
+      ptr = value;
+      if (*ptr == '<' || *ptr == '=' || *ptr == '>')
+        op = *ptr++;
+
+      if (!isdigit(*ptr & 255) || (occurs = strtol(ptr, &ptr, 10)) > INT_MAX || *ptr)
+      {
+	print_fatal_error(data, "Bad OCCURS \"%s\" on line %d of '%s'.", value, ippFileGetLineNumber(f), ippFileGetFilename(f));
+	return (false);
+      }
+
+      if (data->last_expect)
+      {
+	data->last_expect->occurs_op = op;
+	data->last_expect->occurs    = (int)occurs;
+      }
+      else
+      {
+	print_fatal_error(data, "OCCURS without a preceding EXPECT on line %d of '%s'.", ippFileGetLineNumber(f), ippFileGetFilename(f));
 	return (false);
       }
     }
