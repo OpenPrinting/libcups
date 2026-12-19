@@ -19,6 +19,7 @@ v3.0.6 - YYYY-MM-DD
   (Issue #243)
 - Fixed OpenSSL validation of commonName values containing nul bytes
   (Issue #244)
+- Fixed `ippDeleteValues` when deleting the last value (Issue #251)
 - Fixed embedded GitHub OAuth metadata.
 
 
