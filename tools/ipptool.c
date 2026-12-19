@@ -5066,7 +5066,6 @@ print_xml_string(cups_file_t *outfile,	// I - Test data
       if ((s[1] & 0xc0) != 0x80)
       {
         cupsFilePutChar(outfile, '?');
-        s ++;
       }
       else
       {
@@ -5080,7 +5079,6 @@ print_xml_string(cups_file_t *outfile,	// I - Test data
       if ((s[1] & 0xc0) != 0x80 || (s[2] & 0xc0) != 0x80)
       {
         cupsFilePutChar(outfile, '?');
-        s += 2;
       }
       else
       {
@@ -5095,7 +5093,6 @@ print_xml_string(cups_file_t *outfile,	// I - Test data
       if ((s[1] & 0xc0) != 0x80 || (s[2] & 0xc0) != 0x80 || (s[3] & 0xc0) != 0x80)
       {
         cupsFilePutChar(outfile, '?');
-        s += 3;
       }
       else
       {
