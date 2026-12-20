@@ -4,6 +4,8 @@ Changes in libcups
 v3.0.6 - YYYY-MM-DD
 -------------------
 
+- Updated `httpSeparateURI` to require at least 2 bytes for the resource buffer
+  (Issue #261)
 - Updated the documentation for `cupsRasterRead/WritePixels` to be explicit that
   only whole lines of raster pixels can be read/written at a time.
 - Updated `ippValidateAttribute` to allow mixed case for naturalLanguage values.
