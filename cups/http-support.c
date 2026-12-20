@@ -1068,6 +1068,12 @@ httpSeparateURI(
   if (*uri == '?' || !*uri)
   {
     // Hostname but no path...
+    if (resourcelen < 2)
+    {
+      *resource = '\0';
+      return (HTTP_URI_STATUS_BAD_RESOURCE);
+    }
+
     status    = HTTP_URI_STATUS_MISSING_RESOURCE;
     *resource = '/';
 
