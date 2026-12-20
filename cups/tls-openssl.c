@@ -2448,8 +2448,13 @@ openssl_check_chain(SSL *tls)		// I - TLS connection
     if ((tls_options & _HTTP_TLS_DENY_RSA) && (keytype == EVP_PKEY_RSA || keytype == EVP_PKEY_RSA_PSS || sigtype == EVP_PKEY_RSA || sigtype == EVP_PKEY_RSA_PSS))
       return (false);
 
-    if ((tls_options & _HTTP_TLS_DENY_ECC) && (keytype == EVP_PKEY_EC || keytype == EVP_PKEY_ED25519 || keytype == EVP_PKEY_ED448 || sigtype == EVP_PKEY_EC || sigtype == EVP_PKEY_ED25519 || sigtype == EVP_PKEY_ED448))
+    if ((tls_options & _HTTP_TLS_DENY_ECC) && (keytype == EVP_PKEY_EC || keytype == EVP_PKEY_ED25519 || sigtype == EVP_PKEY_EC || sigtype == EVP_PKEY_ED25519))
       return (false);
+
+#ifdef EVP_PKEY_ED448
+    if ((tls_options & _HTTP_TLS_DENY_ECC) && (keytype == EVP_PKEY_ED448 || sigtype == EVP_PKEY_ED448))
+      return (false);
+#endif // EVP_PKEY_ED448
   }
 
   return (true);
