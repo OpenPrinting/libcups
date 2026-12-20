@@ -48,6 +48,7 @@ static bool		ipp_regex_begin(void);
 static void		ipp_regex_end(void);
 static void		ipp_set_error(ipp_status_t status, const char *format, ...);
 static _ipp_value_t	*ipp_set_value(ipp_t *ipp, ipp_attribute_t **attr, size_t element);
+static bool		ipp_validate_attr(ipp_attribute_t *attr);
 static ssize_t		ipp_write_file(int *fd, ipp_uchar_t *buffer, size_t length);
 
 
@@ -3583,367 +3584,13 @@ bool					// O - `true` if valid, `false` otherwise
 ippValidateAttribute(
     ipp_attribute_t *attr)		// I - Attribute
 {
-  bool		ret = false;		// Return value
-  ipp_tag_t	value_tag;		// Masked value tag
-  _ipp_value_t	*value;			// Current value
-  size_t	i;			// Looping var
-  char		scheme[64],		// Scheme from URI
-		userpass[256],		// Username/password from URI
-		hostname[256],		// Hostname from URI
-		resource[1024];		// Resource from URI
-  int		port,			// Port number from URI
-		uri_status;		// URI separation status
-  const char	*ptr;			// Pointer into string
-  ipp_attribute_t *colattr;		// Collection attribute
-  ipp_uchar_t	*date;			// Current date value
+  bool	ret;				// Return value
 
-
-  // Skip separators.
-  if (!attr->name)
-    return (true);
-
-  // Validate the attribute name.
-  if (!ipp_is_valid_keyword(/*name*/NULL, attr->name))
-    return (false);
 
   if (!ipp_regex_begin())
     return (false);
 
-  value_tag = attr->value_tag & IPP_TAG_CUPS_MASK;
-
-  switch (value_tag)
-  {
-    case IPP_TAG_INTEGER :
-        break;
-
-    case IPP_TAG_BOOLEAN :
-        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
-	{
-	  if (value->boolean != 0 && value->boolean != 1)
-	  {
-	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad boolean value %d (RFC 8011 section 5.1.21)."), attr->name, value->boolean);
-	    goto cleanup;
-	  }
-	}
-        break;
-
-    case IPP_TAG_ENUM :
-        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
-	{
-	  if (value->integer < 1)
-	  {
-	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad enum value %d - out of range (RFC 8011 section 5.1.5)."), attr->name, value->integer);
-	    goto cleanup;
-	  }
-	}
-        break;
-
-    case IPP_TAG_STRING :
-        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
-	{
-	  if (value->unknown.length > IPP_MAX_OCTETSTRING)
-	  {
-	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad octetString value - bad length %d (RFC 8011 section 5.1.20)."), attr->name, value->unknown.length);
-	    goto cleanup;
-	  }
-	}
-        break;
-
-    case IPP_TAG_DATE :
-        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
-	{
-	  date = value->date;
-
-          if (date[2] < 1 || date[2] > 12)
-	  {
-	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad dateTime month %u (RFC 8011 section 5.1.15)."), attr->name, date[2]);
-	    goto cleanup;
-	  }
-
-          if (date[3] < 1 || date[3] > 31)
-	  {
-	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad dateTime day %u (RFC 8011 section 5.1.15)."), attr->name, date[3]);
-	    goto cleanup;
-	  }
-
-          if (date[4] > 23)
-	  {
-	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad dateTime hours %u (RFC 8011 section 5.1.15)."), attr->name, date[4]);
-	    goto cleanup;
-	  }
-
-          if (date[5] > 59)
-	  {
-	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad dateTime minutes %u (RFC 8011 section 5.1.15)."), attr->name, date[5]);
-	    goto cleanup;
-	  }
-
-          if (date[6] > 60)
-	  {
-	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad dateTime seconds %u (RFC 8011 section 5.1.15)."), attr->name, date[6]);
-	    goto cleanup;
-	  }
-
-          if (date[7] > 9)
-	  {
-	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad dateTime deciseconds %u (RFC 8011 section 5.1.15)."), attr->name, date[7]);
-	    goto cleanup;
-	  }
-
-          if (date[8] != '-' && date[8] != '+')
-	  {
-	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad dateTime UTC sign '%c' (RFC 8011 section 5.1.15)."), attr->name, date[8]);
-	    goto cleanup;
-	  }
-
-          if (date[9] > 14)
-	  {
-	    // Kiribata has a UTC+14 time zone, RFC 2579 calls for UTC+13 support, errata filed...
-	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad dateTime UTC hours %u (RFC 8011 section 5.1.15)."), attr->name, date[9]);
-	    goto cleanup;
-	  }
-
-          if (date[10] > 59)
-	  {
-	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad dateTime UTC minutes %u (RFC 8011 section 5.1.15)."), attr->name, date[10]);
-	    goto cleanup;
-	  }
-	}
-        break;
-
-    case IPP_TAG_RESOLUTION :
-        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
-	{
-	  if (value->resolution.xres <= 0)
-	  {
-	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad resolution value %dx%d%s - cross feed resolution must be positive (RFC 8011 section 5.1.16)."), attr->name, value->resolution.xres, value->resolution.yres, value->resolution.units == IPP_RES_PER_INCH ? "dpi" : value->resolution.units == IPP_RES_PER_CM ? "dpcm" : "unknown");
-	    goto cleanup;
-	  }
-
-	  if (value->resolution.yres <= 0)
-	  {
-	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad resolution value %dx%d%s - feed resolution must be positive (RFC 8011 section 5.1.16)."), attr->name, value->resolution.xres, value->resolution.yres, value->resolution.units == IPP_RES_PER_INCH ? "dpi" : value->resolution.units == IPP_RES_PER_CM ? "dpcm" : "unknown");
-	    goto cleanup;
-	  }
-
-	  if (value->resolution.units != IPP_RES_PER_INCH && value->resolution.units != IPP_RES_PER_CM)
-	  {
-	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad resolution value %dx%d%s - bad units value (RFC 8011 section 5.1.16)."), attr->name, value->resolution.xres, value->resolution.yres, value->resolution.units == IPP_RES_PER_INCH ? "dpi" : value->resolution.units == IPP_RES_PER_CM ? "dpcm" : "unknown");
-	    goto cleanup;
-	  }
-	}
-        break;
-
-    case IPP_TAG_RANGE :
-        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
-	{
-	  if (value->range.lower > value->range.upper)
-	  {
-	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad rangeOfInteger value %d-%d - lower greater than upper (RFC 8011 section 5.1.14)."), attr->name, value->range.lower, value->range.upper);
-	    goto cleanup;
-	  }
-	}
-        break;
-
-    case IPP_TAG_BEGIN_COLLECTION :
-        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
-	{
-	  for (colattr = value->collection->attrs;
-	       colattr;
-	       colattr = colattr->next)
-	  {
-	    if (!ippValidateAttribute(colattr))
-	      goto cleanup;
-	  }
-	}
-        break;
-
-    case IPP_TAG_TEXT :
-    case IPP_TAG_TEXTLANG :
-        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
-	{
-	  if (!value->string.text)
-	  {
-	    ipp_set_error(IPP_STATUS_ERROR_INTERNAL, _("\"%s\": NULL value."), attr->name);
-	    goto cleanup;
-	  }
-
-          if (value_tag == IPP_TAG_TEXTLANG && !value->string.language)
-          {
-	    ipp_set_error(IPP_STATUS_ERROR_INTERNAL, _("\"%s\": NULL language."), attr->name);
-	    goto cleanup;
-          }
-
-	  if (value_tag == IPP_TAG_TEXTLANG && !ipp_is_valid_language(attr->name, value->string.language))
-	    goto cleanup;
-
-	  if (!ipp_is_valid_string(attr->name, value->string.text, /*is_text*/true))
-	    goto cleanup;
-	}
-        break;
-
-    case IPP_TAG_NAME :
-    case IPP_TAG_NAMELANG :
-        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
-	{
-	  if (!value->string.text)
-	  {
-	    ipp_set_error(IPP_STATUS_ERROR_INTERNAL, _("\"%s\": NULL value."), attr->name);
-	    goto cleanup;
-	  }
-
-          if (value_tag == IPP_TAG_NAMELANG && !value->string.language)
-          {
-	    ipp_set_error(IPP_STATUS_ERROR_INTERNAL, _("\"%s\": NULL language."), attr->name);
-	    goto cleanup;
-          }
-
-	  if (value_tag == IPP_TAG_NAMELANG && !ipp_is_valid_language(attr->name, value->string.language))
-	    goto cleanup;
-
-	  if (!ipp_is_valid_string(attr->name, value->string.text, /*is_text*/false))
-	    goto cleanup;
-	}
-        break;
-
-    case IPP_TAG_KEYWORD :
-        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
-	{
-	  if (!value->string.text)
-	  {
-	    ipp_set_error(IPP_STATUS_ERROR_INTERNAL, _("\"%s\": NULL value."), attr->name);
-	    goto cleanup;
-	  }
-
-	  if (!ipp_is_valid_keyword(attr->name, value->string.text))
-	    goto cleanup;
-	}
-        break;
-
-    case IPP_TAG_URI :
-        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
-	{
-	  if (!value->string.text)
-	  {
-	    ipp_set_error(IPP_STATUS_ERROR_INTERNAL, _("\"%s\": NULL value."), attr->name);
-	    goto cleanup;
-	  }
-
-	  uri_status = httpSeparateURI(HTTP_URI_CODING_ALL, value->string.text, scheme, sizeof(scheme), userpass, sizeof(userpass), hostname, sizeof(hostname), &port, resource, sizeof(resource));
-
-	  if (uri_status < HTTP_URI_STATUS_OK)
-	  {
-	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad URI value \"%s\" - %s (RFC 8011 section 5.1.6)."), attr->name, value->string.text, httpURIStatusString(uri_status));
-	    goto cleanup;
-	  }
-
-	  if (strlen(value->string.text) > (IPP_MAX_URI - 1))
-	  {
-	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad URI value \"%s\" - bad length %d (RFC 8011 section 5.1.6)."), attr->name, value->string.text, (int)strlen(value->string.text));
-	    goto cleanup;
-	  }
-	}
-        break;
-
-    case IPP_TAG_URISCHEME :
-        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
-	{
-	  if (!value->string.text)
-	  {
-	    ipp_set_error(IPP_STATUS_ERROR_INTERNAL, _("\"%s\": NULL value."), attr->name);
-	    goto cleanup;
-	  }
-
-	  ptr = value->string.text;
-	  if (_cups_islower(*ptr))
-	  {
-	    for (ptr ++; *ptr; ptr ++)
-	    {
-	      if (!_cups_islower(*ptr) && !_cups_isdigit(*ptr) && *ptr != '+' && *ptr != '-' && *ptr != '.')
-                break;
-	    }
-	  }
-
-	  if (*ptr || ptr == value->string.text)
-	  {
-	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad uriScheme value \"%s\" - bad characters (RFC 8011 section 5.1.7)."), attr->name, value->string.text);
-	    goto cleanup;
-	  }
-
-	  if ((ptr - value->string.text) > (IPP_MAX_URISCHEME - 1))
-	  {
-	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad uriScheme value \"%s\" - bad length %d (RFC 8011 section 5.1.7)."), attr->name, value->string.text, (int)(ptr - value->string.text));
-	    goto cleanup;
-	  }
-	}
-        break;
-
-    case IPP_TAG_CHARSET :
-        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
-	{
-	  if (!value->string.text)
-	  {
-	    ipp_set_error(IPP_STATUS_ERROR_INTERNAL, _("\"%s\": NULL value."), attr->name);
-	    goto cleanup;
-	  }
-
-	  for (ptr = value->string.text; *ptr; ptr ++)
-	  {
-	    if (!_cups_isprint(*ptr) || _cups_isupper(*ptr) || _cups_isspace(*ptr))
-	      break;
-	  }
-
-	  if (*ptr || ptr == value->string.text)
-	  {
-	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad charset value \"%s\" - bad characters (RFC 8011 section 5.1.8)."), attr->name, value->string.text);
-	    goto cleanup;
-	  }
-
-	  if ((ptr - value->string.text) > (IPP_MAX_CHARSET - 1))
-	  {
-	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad charset value \"%s\" - bad length %d (RFC 8011 section 5.1.8)."), attr->name, value->string.text, (int)(ptr - value->string.text));
-	    goto cleanup;
-	  }
-	}
-        break;
-
-    case IPP_TAG_LANGUAGE :
-        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
-	{
-	  if (!value->string.text)
-	  {
-	    ipp_set_error(IPP_STATUS_ERROR_INTERNAL, _("\"%s\": NULL value."), attr->name);
-	    goto cleanup;
-	  }
-
-	  if (!ipp_is_valid_language(attr->name, value->string.text))
-	    goto cleanup;
-	}
-        break;
-
-    case IPP_TAG_MIMETYPE :
-        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
-	{
-	  if (!value->string.text)
-	  {
-	    ipp_set_error(IPP_STATUS_ERROR_INTERNAL, _("\"%s\": NULL value."), attr->name);
-	    goto cleanup;
-	  }
-
-	  if (!ipp_is_valid_mimetype(attr->name, value->string.text))
-	    goto cleanup;
-	}
-        break;
-
-    default :
-        break;
-  }
-
-  // If we get here then validation was successful...
-  ret = true;
-
-  // Cleanup and return...
-  cleanup:
+  ret = ipp_validate_attr(attr);
 
   ipp_regex_end();
 
@@ -6241,6 +5888,371 @@ ipp_set_value(ipp_t           *ipp,	// IO - IPP message
     temp->num_values = element + 1;
 
   return (temp->values + element);
+}
+
+
+//
+// 'ipp_validate_attr()' - Validate the contents of an attribute.
+//
+
+static bool				// O - `true` if valid, `false` otherwise
+ipp_validate_attr(
+    ipp_attribute_t *attr)		// I - Attribute
+{
+  ipp_tag_t	value_tag;		// Masked value tag
+  _ipp_value_t	*value;			// Current value
+  size_t	i;			// Looping var
+  char		scheme[64],		// Scheme from URI
+		userpass[256],		// Username/password from URI
+		hostname[256],		// Hostname from URI
+		resource[1024];		// Resource from URI
+  int		port,			// Port number from URI
+		uri_status;		// URI separation status
+  const char	*ptr;			// Pointer into string
+  ipp_attribute_t *colattr;		// Collection attribute
+  ipp_uchar_t	*date;			// Current date value
+
+
+  // Skip separators.
+  if (!attr->name)
+    return (true);
+
+  // Validate the attribute name.
+  if (!ipp_is_valid_keyword(/*name*/NULL, attr->name))
+    return (false);
+
+  value_tag = attr->value_tag & IPP_TAG_CUPS_MASK;
+
+  switch (value_tag)
+  {
+    case IPP_TAG_INTEGER :
+        break;
+
+    case IPP_TAG_BOOLEAN :
+        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
+	{
+	  if (value->boolean != 0 && value->boolean != 1)
+	  {
+	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad boolean value %d (RFC 8011 section 5.1.21)."), attr->name, value->boolean);
+	    return (false);
+	  }
+	}
+        break;
+
+    case IPP_TAG_ENUM :
+        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
+	{
+	  if (value->integer < 1)
+	  {
+	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad enum value %d - out of range (RFC 8011 section 5.1.5)."), attr->name, value->integer);
+	    return (false);
+	  }
+	}
+        break;
+
+    case IPP_TAG_STRING :
+        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
+	{
+	  if (value->unknown.length > IPP_MAX_OCTETSTRING)
+	  {
+	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad octetString value - bad length %d (RFC 8011 section 5.1.20)."), attr->name, value->unknown.length);
+	    return (false);
+	  }
+	}
+        break;
+
+    case IPP_TAG_DATE :
+        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
+	{
+	  date = value->date;
+
+          if (date[2] < 1 || date[2] > 12)
+	  {
+	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad dateTime month %u (RFC 8011 section 5.1.15)."), attr->name, date[2]);
+	    return (false);
+	  }
+
+          if (date[3] < 1 || date[3] > 31)
+	  {
+	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad dateTime day %u (RFC 8011 section 5.1.15)."), attr->name, date[3]);
+	    return (false);
+	  }
+
+          if (date[4] > 23)
+	  {
+	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad dateTime hours %u (RFC 8011 section 5.1.15)."), attr->name, date[4]);
+	    return (false);
+	  }
+
+          if (date[5] > 59)
+	  {
+	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad dateTime minutes %u (RFC 8011 section 5.1.15)."), attr->name, date[5]);
+	    return (false);
+	  }
+
+          if (date[6] > 60)
+	  {
+	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad dateTime seconds %u (RFC 8011 section 5.1.15)."), attr->name, date[6]);
+	    return (false);
+	  }
+
+          if (date[7] > 9)
+	  {
+	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad dateTime deciseconds %u (RFC 8011 section 5.1.15)."), attr->name, date[7]);
+	    return (false);
+	  }
+
+          if (date[8] != '-' && date[8] != '+')
+	  {
+	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad dateTime UTC sign '%c' (RFC 8011 section 5.1.15)."), attr->name, date[8]);
+	    return (false);
+	  }
+
+          if (date[9] > 14)
+	  {
+	    // Kiribata has a UTC+14 time zone, RFC 2579 calls for UTC+13 support, errata filed...
+	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad dateTime UTC hours %u (RFC 8011 section 5.1.15)."), attr->name, date[9]);
+	    return (false);
+	  }
+
+          if (date[10] > 59)
+	  {
+	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad dateTime UTC minutes %u (RFC 8011 section 5.1.15)."), attr->name, date[10]);
+	    return (false);
+	  }
+	}
+        break;
+
+    case IPP_TAG_RESOLUTION :
+        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
+	{
+	  if (value->resolution.xres <= 0)
+	  {
+	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad resolution value %dx%d%s - cross feed resolution must be positive (RFC 8011 section 5.1.16)."), attr->name, value->resolution.xres, value->resolution.yres, value->resolution.units == IPP_RES_PER_INCH ? "dpi" : value->resolution.units == IPP_RES_PER_CM ? "dpcm" : "unknown");
+	    return (false);
+	  }
+
+	  if (value->resolution.yres <= 0)
+	  {
+	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad resolution value %dx%d%s - feed resolution must be positive (RFC 8011 section 5.1.16)."), attr->name, value->resolution.xres, value->resolution.yres, value->resolution.units == IPP_RES_PER_INCH ? "dpi" : value->resolution.units == IPP_RES_PER_CM ? "dpcm" : "unknown");
+	    return (false);
+	  }
+
+	  if (value->resolution.units != IPP_RES_PER_INCH && value->resolution.units != IPP_RES_PER_CM)
+	  {
+	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad resolution value %dx%d%s - bad units value (RFC 8011 section 5.1.16)."), attr->name, value->resolution.xres, value->resolution.yres, value->resolution.units == IPP_RES_PER_INCH ? "dpi" : value->resolution.units == IPP_RES_PER_CM ? "dpcm" : "unknown");
+	    return (false);
+	  }
+	}
+        break;
+
+    case IPP_TAG_RANGE :
+        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
+	{
+	  if (value->range.lower > value->range.upper)
+	  {
+	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad rangeOfInteger value %d-%d - lower greater than upper (RFC 8011 section 5.1.14)."), attr->name, value->range.lower, value->range.upper);
+	    return (false);
+	  }
+	}
+        break;
+
+    case IPP_TAG_BEGIN_COLLECTION :
+        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
+	{
+	  for (colattr = value->collection->attrs;
+	       colattr;
+	       colattr = colattr->next)
+	  {
+	    if (!ipp_validate_attr(colattr))
+	      return (false);
+	  }
+	}
+        break;
+
+    case IPP_TAG_TEXT :
+    case IPP_TAG_TEXTLANG :
+        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
+	{
+	  if (!value->string.text)
+	  {
+	    ipp_set_error(IPP_STATUS_ERROR_INTERNAL, _("\"%s\": NULL value."), attr->name);
+	    return (false);
+	  }
+
+          if (value_tag == IPP_TAG_TEXTLANG && !value->string.language)
+          {
+	    ipp_set_error(IPP_STATUS_ERROR_INTERNAL, _("\"%s\": NULL language."), attr->name);
+	    return (false);
+          }
+
+	  if (value_tag == IPP_TAG_TEXTLANG && !ipp_is_valid_language(attr->name, value->string.language))
+	    return (false);
+
+	  if (!ipp_is_valid_string(attr->name, value->string.text, /*is_text*/true))
+	    return (false);
+	}
+        break;
+
+    case IPP_TAG_NAME :
+    case IPP_TAG_NAMELANG :
+        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
+	{
+	  if (!value->string.text)
+	  {
+	    ipp_set_error(IPP_STATUS_ERROR_INTERNAL, _("\"%s\": NULL value."), attr->name);
+	    return (false);
+	  }
+
+          if (value_tag == IPP_TAG_NAMELANG && !value->string.language)
+          {
+	    ipp_set_error(IPP_STATUS_ERROR_INTERNAL, _("\"%s\": NULL language."), attr->name);
+	    return (false);
+          }
+
+	  if (value_tag == IPP_TAG_NAMELANG && !ipp_is_valid_language(attr->name, value->string.language))
+	    return (false);
+
+	  if (!ipp_is_valid_string(attr->name, value->string.text, /*is_text*/false))
+	    return (false);
+	}
+        break;
+
+    case IPP_TAG_KEYWORD :
+        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
+	{
+	  if (!value->string.text)
+	  {
+	    ipp_set_error(IPP_STATUS_ERROR_INTERNAL, _("\"%s\": NULL value."), attr->name);
+	    return (false);
+	  }
+
+	  if (!ipp_is_valid_keyword(attr->name, value->string.text))
+	    return (false);
+	}
+        break;
+
+    case IPP_TAG_URI :
+        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
+	{
+	  if (!value->string.text)
+	  {
+	    ipp_set_error(IPP_STATUS_ERROR_INTERNAL, _("\"%s\": NULL value."), attr->name);
+	    return (false);
+	  }
+
+	  uri_status = httpSeparateURI(HTTP_URI_CODING_ALL, value->string.text, scheme, sizeof(scheme), userpass, sizeof(userpass), hostname, sizeof(hostname), &port, resource, sizeof(resource));
+
+	  if (uri_status < HTTP_URI_STATUS_OK)
+	  {
+	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad URI value \"%s\" - %s (RFC 8011 section 5.1.6)."), attr->name, value->string.text, httpURIStatusString(uri_status));
+	    return (false);
+	  }
+
+	  if (strlen(value->string.text) > (IPP_MAX_URI - 1))
+	  {
+	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad URI value \"%s\" - bad length %d (RFC 8011 section 5.1.6)."), attr->name, value->string.text, (int)strlen(value->string.text));
+	    return (false);
+	  }
+	}
+        break;
+
+    case IPP_TAG_URISCHEME :
+        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
+	{
+	  if (!value->string.text)
+	  {
+	    ipp_set_error(IPP_STATUS_ERROR_INTERNAL, _("\"%s\": NULL value."), attr->name);
+	    return (false);
+	  }
+
+	  ptr = value->string.text;
+	  if (_cups_islower(*ptr))
+	  {
+	    for (ptr ++; *ptr; ptr ++)
+	    {
+	      if (!_cups_islower(*ptr) && !_cups_isdigit(*ptr) && *ptr != '+' && *ptr != '-' && *ptr != '.')
+                break;
+	    }
+	  }
+
+	  if (*ptr || ptr == value->string.text)
+	  {
+	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad uriScheme value \"%s\" - bad characters (RFC 8011 section 5.1.7)."), attr->name, value->string.text);
+	    return (false);
+	  }
+
+	  if ((ptr - value->string.text) > (IPP_MAX_URISCHEME - 1))
+	  {
+	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad uriScheme value \"%s\" - bad length %d (RFC 8011 section 5.1.7)."), attr->name, value->string.text, (int)(ptr - value->string.text));
+	    return (false);
+	  }
+	}
+        break;
+
+    case IPP_TAG_CHARSET :
+        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
+	{
+	  if (!value->string.text)
+	  {
+	    ipp_set_error(IPP_STATUS_ERROR_INTERNAL, _("\"%s\": NULL value."), attr->name);
+	    return (false);
+	  }
+
+	  for (ptr = value->string.text; *ptr; ptr ++)
+	  {
+	    if (!_cups_isprint(*ptr) || _cups_isupper(*ptr) || _cups_isspace(*ptr))
+	      break;
+	  }
+
+	  if (*ptr || ptr == value->string.text)
+	  {
+	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad charset value \"%s\" - bad characters (RFC 8011 section 5.1.8)."), attr->name, value->string.text);
+	    return (false);
+	  }
+
+	  if ((ptr - value->string.text) > (IPP_MAX_CHARSET - 1))
+	  {
+	    ipp_set_error(IPP_STATUS_ERROR_BAD_REQUEST, _("\"%s\": Bad charset value \"%s\" - bad length %d (RFC 8011 section 5.1.8)."), attr->name, value->string.text, (int)(ptr - value->string.text));
+	    return (false);
+	  }
+	}
+        break;
+
+    case IPP_TAG_LANGUAGE :
+        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
+	{
+	  if (!value->string.text)
+	  {
+	    ipp_set_error(IPP_STATUS_ERROR_INTERNAL, _("\"%s\": NULL value."), attr->name);
+	    return (false);
+	  }
+
+	  if (!ipp_is_valid_language(attr->name, value->string.text))
+	    return (false);
+	}
+        break;
+
+    case IPP_TAG_MIMETYPE :
+        for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
+	{
+	  if (!value->string.text)
+	  {
+	    ipp_set_error(IPP_STATUS_ERROR_INTERNAL, _("\"%s\": NULL value."), attr->name);
+	    return (false);
+	  }
+
+	  if (!ipp_is_valid_mimetype(attr->name, value->string.text))
+	    return (false);
+	}
+        break;
+
+    default :
+        break;
+  }
+
+  // If we get here then validation was successful...
+  return (true);
 }
 
 
