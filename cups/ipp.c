@@ -5951,6 +5951,13 @@ ipp_read_io(void        *src,		// I - Data source
                 break;
 
             case IPP_TAG_END_COLLECTION :
+                if (!parent)
+		{
+		  _cupsSetError(IPP_STATUS_ERROR_INTERNAL, _("IPP endCollection tag with no beginCollection."), true);
+		  DEBUG_puts("1ipp_read_io: endCollection tag with no beginCollection.");
+		  goto rollback;
+		}
+
                 if (n > 0)
 		{
 		  _cupsSetError(IPP_STATUS_ERROR_INTERNAL, _("IPP endCollection value not 0 bytes."), true);
