@@ -31,6 +31,7 @@ static int		http_bio_write(BIO *h, const char *buf, int num);
 
 static bool		openssl_add_cert_ext(X509 *cert, X509_EXTENSION *ext);
 static bool		openssl_add_ext(STACK_OF(X509_EXTENSION) *exts, int nid, const char *value);
+static bool		openssl_check_chain(SSL *tls);
 static X509_NAME	*openssl_create_name(const char *organization, const char *org_unit, const char *locality, const char *state_province, const char *country, const char *common_name, const char *email);
 static EVP_PKEY		*openssl_create_key(cups_credtype_t type);
 static X509_EXTENSION	*openssl_create_san(const char *common_name, size_t num_alt_names, const char * const *alt_names);
@@ -2085,6 +2086,24 @@ _httpTLSStart(http_t *http)		// I - Connection to server
 
       return (false);
     }
+
+    if ((tls_options & (_HTTP_TLS_DENY_RSA | _HTTP_TLS_DENY_ECC)) && !openssl_check_chain(http->tls))
+    {
+      // Server certificate chain uses a denied key type...
+      DEBUG_puts("4_httpTLSStart: Server certificate chain uses a denied key type, returning false.");
+      _cupsSetError(IPP_STATUS_ERROR_CUPS_PKI, _("Server certificate chain uses a denied key type."), true);
+
+      http->status = HTTP_STATUS_ERROR;
+      http->error  = EINVAL;
+
+      SSL_shutdown(http->tls);
+      SSL_CTX_free(context);
+
+      SSL_free(http->tls);
+      http->tls = NULL;
+
+      return (false);
+    }
   }
   else
   {
@@ -2387,6 +2406,51 @@ openssl_add_ext(
   }
 
   sk_X509_EXTENSION_push(exts, ext);
+
+  return (true);
+}
+
+
+//
+// 'openssl_check_chain()' - Check the peer's certificate chain against the "DenyRSA" and "DenyECC" options.
+//
+// Every certificate's public key and signature are checked, so a chain that
+// includes an RSA CA is rejected by "DenyRSA" even when the server's own key
+// is ECDSA.
+//
+
+static bool				// O - `true` if allowed, `false` otherwise
+openssl_check_chain(SSL *tls)		// I - TLS connection
+{
+  STACK_OF(X509) *chain;		// Peer certificate chain
+  int		i,			// Looping var
+		count;			// Number of certificates
+
+
+  if ((chain = SSL_get_peer_cert_chain(tls)) == NULL)
+    return (true);
+
+  for (i = 0, count = sk_X509_num(chain); i < count; i ++)
+  {
+    X509	*cert = sk_X509_value(chain, i);
+					// Current certificate
+    EVP_PKEY	*pkey = X509_get0_pubkey(cert);
+					// Public key
+    int		keytype = pkey ? EVP_PKEY_base_id(pkey) : NID_undef,
+					// Public key type
+		sigtype = NID_undef;	// Signature key type
+
+    if (!OBJ_find_sigid_algs(X509_get_signature_nid(cert), NULL, &sigtype))
+      sigtype = NID_undef;
+
+    DEBUG_printf("4openssl_check_chain: chain[%d] keytype=%d, sigtype=%d", i, keytype, sigtype);
+
+    if ((tls_options & _HTTP_TLS_DENY_RSA) && (keytype == EVP_PKEY_RSA || keytype == EVP_PKEY_RSA_PSS || sigtype == EVP_PKEY_RSA || sigtype == EVP_PKEY_RSA_PSS))
+      return (false);
+
+    if ((tls_options & _HTTP_TLS_DENY_ECC) && (keytype == EVP_PKEY_EC || keytype == EVP_PKEY_ED25519 || keytype == EVP_PKEY_ED448 || sigtype == EVP_PKEY_EC || sigtype == EVP_PKEY_ED25519 || sigtype == EVP_PKEY_ED448))
+      return (false);
+  }
 
   return (true);
 }
