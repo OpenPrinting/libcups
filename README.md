@@ -76,7 +76,7 @@ the CUPS sources:
 - `README.md`: This file.
 - `SECURITY.md`: How to report security issues.
 
-You will find the CUPS Programing Guide in HTML and EPUB formats as well as man
+You will find the CUPS Programming Guide in HTML and EPUB formats as well as man
 pages and other documentation in the `doc` directory.
 
 *Please read the documentation before asking questions.*

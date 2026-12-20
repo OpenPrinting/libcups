@@ -221,7 +221,7 @@ extern int _cupsDoThat(int foo, int bar) _CUPS_PRIVATE;
 
 Internal APIs are functions that are only used and accessible within the
 library.  Internal API header files must be named with the suffix "-internal",
-for example the "debug-internal.h=" header defines the debug printf API used by
+for example the "debug-internal.h" header defines the debug printf API used by
 the library to provide detailed debugging information for the CUPS library.
 Internal functions are decorated with the `_CUPS_INTERNAL` macro, for example:
 
@@ -245,13 +245,13 @@ comment format being preferred for multi-line comments:
  * element is set to `CUPS_STATE_IDLE`.
  */
 
- for (i = 0; i < (sizeof(array) / sizeof(sizeof(array[0])); i ++)
+ for (i = 0; i < (sizeof(array) / sizeof(array[0])); i ++)
    array[i] = CUPS_STATE_IDLE;
 
  // Wait for state changes on another thread...
  do
  {
-   for (i = 0; i < (sizeof(array) / sizeof(sizeof(array[0])); i ++)
+   for (i = 0; i < (sizeof(array) / sizeof(array[0])); i ++)
      if (array[i] != CUPS_STATE_IDLE)
        break;
 
