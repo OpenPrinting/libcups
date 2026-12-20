@@ -1780,7 +1780,7 @@ http_copy_decode(char       *dst,	// O - Destination buffer
       {
         int	x1, x2;			// Hex digit values
 
-        if ((x1 = _cups_xdigit(src[1])) < 0 || (x2 = _cups_xdigit(src[2])) < 0)
+        if ((x1 = _cups_xdigit(src[1])) < 2 || (x2 = _cups_xdigit(src[2])) < 0 || (x1 == 7 && x2 == 15))
 	{
 	  // Bad hex-encoded character...
 	  *ptr = '\0';
