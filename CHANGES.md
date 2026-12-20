@@ -30,6 +30,7 @@ v3.0.6 - YYYY-MM-DD
 - Fixed missing `ippRead` error out with an extra endCollection tag (Issue #265)
 - Fixed `httpSeparateURI` with percent-encoded control characters (Issue #266)
 - Fixed embedded GitHub OAuth metadata.
+- Fixed UTF-8 safe truncation of values with `ippAdd/SetStringf[v]`.
 
 
 v3.0.5 - 2026-11-27

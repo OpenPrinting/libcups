@@ -33,6 +33,7 @@ static regex_t		mime_regex;	// Regular expression for mimeMediaType
 //
 
 static ipp_attribute_t	*ipp_add_attr(ipp_t *ipp, const char *name, ipp_tag_t group_tag, ipp_tag_t value_tag, size_t num_values);
+static bool		ipp_format_string(ipp_tag_t value_tag, char *buffer, size_t bufsize, const char *format, va_list ap);
 static void		ipp_free_values(ipp_attribute_t *attr, size_t element, size_t count);
 static char		*ipp_get_code(const char *locale, char *buffer, size_t bufsize) _CUPS_NONNULL(1,2);
 static bool		ipp_is_valid_keyword(const char *name, const char *keyword);
@@ -996,8 +997,6 @@ ippAddStringfv(ipp_t      *ipp,		// I - IPP message
 {
   char		buffer[IPP_MAX_TEXT + 4];
 					// Formatted text string
-  ssize_t	bytes,			// Length of formatted value
-		max_bytes;		// Maximum number of bytes for value
 
 
   // Range check input...
@@ -1008,86 +1007,8 @@ ippAddStringfv(ipp_t      *ipp,		// I - IPP message
     return (NULL);
 
   // Format the string...
-  if (!strcmp(format, "%s"))
-  {
-    // Optimize the simple case...
-    const char *s = va_arg(ap, char *);
-
-    if (!s)
-      s = "(null)";
-
-    bytes = (ssize_t)strlen(s);
-    cupsCopyString(buffer, s, sizeof(buffer));
-  }
-  else
-  {
-    // Do a full formatting of the message...
-    if ((bytes = vsnprintf(buffer, sizeof(buffer), format, ap)) < 0)
-      return (NULL);
-  }
-
-  // Limit the length of the string...
-  switch (value_tag)
-  {
-    default :
-    case IPP_TAG_TEXT :
-    case IPP_TAG_TEXTLANG :
-        max_bytes = IPP_MAX_TEXT;
-        break;
-
-    case IPP_TAG_NAME :
-    case IPP_TAG_NAMELANG :
-        max_bytes = IPP_MAX_NAME;
-        break;
-
-    case IPP_TAG_CHARSET :
-        max_bytes = IPP_MAX_CHARSET;
-        break;
-
-    case IPP_TAG_KEYWORD :
-        max_bytes = IPP_MAX_KEYWORD;
-        break;
-
-    case IPP_TAG_LANGUAGE :
-        max_bytes = IPP_MAX_LANGUAGE;
-        break;
-
-    case IPP_TAG_MIMETYPE :
-        max_bytes = IPP_MAX_MIMETYPE;
-        break;
-
-    case IPP_TAG_URI :
-        max_bytes = IPP_MAX_URI;
-        break;
-
-    case IPP_TAG_URISCHEME :
-        max_bytes = IPP_MAX_URISCHEME;
-        break;
-  }
-
-  if (bytes >= max_bytes)
-  {
-    // Safely truncate the UTF-8 string...
-    char	*bufmax,		// Buffer at max_bytes
-		*bufptr;		// Pointer into buffer
-
-    bufptr = buffer + strlen(buffer) - 1;
-    bufmax = buffer + max_bytes - 1;
-
-    while (bufptr > bufmax)
-    {
-      if (*bufptr & 0x80)
-      {
-        while ((*bufptr & 0xc0) == 0x80 && bufptr > buffer)
-          bufptr --;
-      }
-
-      if (bufptr > buffer)
-        bufptr --;
-    }
-
-    *bufptr = '\0';
-  }
+  if (!ipp_format_string(value_tag, buffer, sizeof(buffer), format, ap))
+    return (NULL);
 
   // Add the formatted string and return...
   return (ippAddString(ipp, group, value_tag, name, language, buffer));
@@ -3216,8 +3137,6 @@ ippSetStringfv(ipp_t           *ipp,	// I  - IPP message
   ipp_tag_t	value_tag;		// Value tag
   char		buffer[IPP_MAX_TEXT + 4];
 					// Formatted text string
-  ssize_t	bytes,			// Length of formatted value
-		max_bytes;		// Maximum number of bytes for value
 
 
   // Range check input...
@@ -3230,88 +3149,8 @@ ippSetStringfv(ipp_t           *ipp,	// I  - IPP message
     return (false);
 
   // Format the string...
-  if (!strcmp(format, "%s"))
-  {
-    // Optimize the simple case...
-    const char *s = va_arg(ap, char *);
-
-    if (!s)
-      s = "(null)";
-
-    bytes = (ssize_t)strlen(s);
-    cupsCopyString(buffer, s, sizeof(buffer));
-  }
-  else
-  {
-    // Do a full formatting of the message...
-    if ((bytes = vsnprintf(buffer, sizeof(buffer), format, ap)) < 0)
-      return (0);
-  }
-
-  // Limit the length of the string...
-  switch (value_tag)
-  {
-    default :
-    case IPP_TAG_TEXT :
-    case IPP_TAG_TEXTLANG :
-        max_bytes = IPP_MAX_TEXT;
-        break;
-
-    case IPP_TAG_NAME :
-    case IPP_TAG_NAMELANG :
-        max_bytes = IPP_MAX_NAME;
-        break;
-
-    case IPP_TAG_CHARSET :
-        max_bytes = IPP_MAX_CHARSET;
-        break;
-
-    case IPP_TAG_NOVALUE :
-    case IPP_TAG_UNKNOWN :
-    case IPP_TAG_KEYWORD :
-        max_bytes = IPP_MAX_KEYWORD;
-        break;
-
-    case IPP_TAG_LANGUAGE :
-        max_bytes = IPP_MAX_LANGUAGE;
-        break;
-
-    case IPP_TAG_MIMETYPE :
-        max_bytes = IPP_MAX_MIMETYPE;
-        break;
-
-    case IPP_TAG_URI :
-        max_bytes = IPP_MAX_URI;
-        break;
-
-    case IPP_TAG_URISCHEME :
-        max_bytes = IPP_MAX_URISCHEME;
-        break;
-  }
-
-  if (bytes >= max_bytes)
-  {
-    // Safely truncate the UTF-8 string...
-    char	*bufmax,		// Buffer at max_bytes
-		*bufptr;		// Pointer into buffer
-
-    bufptr = buffer + strlen(buffer) - 1;
-    bufmax = buffer + max_bytes - 1;
-
-    while (bufptr > bufmax)
-    {
-      if (*bufptr & 0x80)
-      {
-        while ((*bufptr & 0xc0) == 0x80 && bufptr > buffer)
-          bufptr --;
-      }
-
-      if (bufptr > buffer)
-        bufptr --;
-    }
-
-    *bufptr = '\0';
-  }
+  if (!ipp_format_string(value_tag, buffer, sizeof(buffer), format, ap))
+    return (false);
 
   // Set the formatted string and return...
   if ((*attr)->value_tag & IPP_TAG_CUPS_CONST)
@@ -4436,6 +4275,98 @@ ipp_add_attr(ipp_t      *ipp,		// I - IPP message
   DEBUG_printf("5ipp_add_attr: Returning %p", (void *)attr);
 
   return (attr);
+}
+
+
+//
+// 'ipp_format_string()' - Format a string to the maximum size allowed for an IPP string syntax.
+//
+
+static bool				// O - `true` on success or `false` on error
+ipp_format_string(ipp_tag_t  value_tag,	// I - Value tag/syntax
+                  char       *buffer,	// I - String buffer
+                  size_t     bufsize,	// I - Size of string buffer
+                  const char *format,	// I - Printf-style format string
+                  va_list    ap)	// I - Argument pointer
+{
+  ssize_t	bytes,			// Length of formatted value
+		max_bytes;		// Maximum number of bytes for value
+
+
+  // Format the string...
+  if (!strcmp(format, "%s"))
+  {
+    // Optimize the simple case...
+    const char *s = va_arg(ap, char *);
+
+    if (!s)
+      s = "(null)";
+
+    bytes = (ssize_t)strlen(s);
+    cupsCopyString(buffer, s, bufsize);
+  }
+  else
+  {
+    // Do a full formatting of the message...
+    if ((bytes = vsnprintf(buffer, bufsize, format, ap)) < 0)
+      return (false);
+  }
+
+  // Limit the length of the string...
+  switch (value_tag)
+  {
+    default :
+    case IPP_TAG_TEXT :
+    case IPP_TAG_TEXTLANG :
+        max_bytes = IPP_MAX_TEXT;
+        break;
+
+    case IPP_TAG_NAME :
+    case IPP_TAG_NAMELANG :
+        max_bytes = IPP_MAX_NAME;
+        break;
+
+    case IPP_TAG_CHARSET :
+        max_bytes = IPP_MAX_CHARSET;
+        break;
+
+    case IPP_TAG_NOVALUE :
+    case IPP_TAG_UNKNOWN :
+    case IPP_TAG_KEYWORD :
+        max_bytes = IPP_MAX_KEYWORD;
+        break;
+
+    case IPP_TAG_LANGUAGE :
+        max_bytes = IPP_MAX_LANGUAGE;
+        break;
+
+    case IPP_TAG_MIMETYPE :
+        max_bytes = IPP_MAX_MIMETYPE;
+        break;
+
+    case IPP_TAG_URI :
+        max_bytes = IPP_MAX_URI;
+        break;
+
+    case IPP_TAG_URISCHEME :
+        max_bytes = IPP_MAX_URISCHEME;
+        break;
+  }
+
+  if (bytes >= max_bytes)
+  {
+    // Safely truncate the UTF-8 string...
+    char	*bufptr;		// Pointer into buffer
+
+    bufptr = buffer + max_bytes - 1;
+
+    while ((*bufptr & 0xc0) == 0x80 && bufptr > buffer)
+      bufptr --;
+
+    *bufptr = '\0';
+  }
+
+  return (true);
 }
 
 
