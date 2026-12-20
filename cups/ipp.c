@@ -3595,6 +3595,8 @@ ippValidateAttribute(
   const char	*ptr;			// Pointer into string
   ipp_attribute_t *colattr;		// Collection attribute
   ipp_uchar_t	*date;			// Current date value
+  bool		ret = true,		// Return value
+		locked = false;		// Is regex_mutex locked?
 
 
   // Skip separators.
@@ -3760,6 +3762,7 @@ ippValidateAttribute(
         {
           if (!ipp_regex_begin())
             return (false);
+          locked = true;
         }
 
         for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
@@ -3767,32 +3770,29 @@ ippValidateAttribute(
 	  if (!value->string.text)
 	  {
 	    ipp_set_error(IPP_STATUS_ERROR_INTERNAL, _("\"%s\": NULL value."), attr->name);
-	    return (0);
+	    ret = false;
+	    goto done;
 	  }
 
           if (value_tag == IPP_TAG_TEXTLANG && !value->string.language)
           {
 	    ipp_set_error(IPP_STATUS_ERROR_INTERNAL, _("\"%s\": NULL language."), attr->name);
-	    return (0);
+	    ret = false;
+	    goto done;
           }
 
 	  if (value_tag == IPP_TAG_TEXTLANG && !ipp_is_valid_language(attr->name, value->string.language))
 	  {
-	    ipp_regex_end();
-	    return (false);
+	    ret = false;
+	    goto done;
 	  }
 
 	  if (!ipp_is_valid_string(attr->name, value->string.text, /*is_text*/true))
 	  {
-	    if (value_tag == IPP_TAG_TEXTLANG)
-	      ipp_regex_end();
-
-	    return (false);
+	    ret = false;
+	    goto done;
 	  }
 	}
-
-	if (value_tag == IPP_TAG_TEXTLANG)
-	  ipp_regex_end();
         break;
 
     case IPP_TAG_NAME :
@@ -3801,6 +3801,7 @@ ippValidateAttribute(
         {
           if (!ipp_regex_begin())
             return (false);
+          locked = true;
         }
 
         for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
@@ -3808,32 +3809,29 @@ ippValidateAttribute(
 	  if (!value->string.text)
 	  {
 	    ipp_set_error(IPP_STATUS_ERROR_INTERNAL, _("\"%s\": NULL value."), attr->name);
-	    return (0);
+	    ret = false;
+	    goto done;
 	  }
 
           if (value_tag == IPP_TAG_NAMELANG && !value->string.language)
           {
 	    ipp_set_error(IPP_STATUS_ERROR_INTERNAL, _("\"%s\": NULL language."), attr->name);
-	    return (0);
+	    ret = false;
+	    goto done;
           }
 
 	  if (value_tag == IPP_TAG_NAMELANG && !ipp_is_valid_language(attr->name, value->string.language))
 	  {
-	    ipp_regex_end();
-	    return (false);
+	    ret = false;
+	    goto done;
 	  }
 
 	  if (!ipp_is_valid_string(attr->name, value->string.text, /*is_text*/false))
 	  {
-	    if (value_tag == IPP_TAG_NAMELANG)
-	      ipp_regex_end();
-
-	    return (false);
+	    ret = false;
+	    goto done;
 	  }
 	}
-
-	if (value_tag == IPP_TAG_NAMELANG)
-	  ipp_regex_end();
         break;
 
     case IPP_TAG_KEYWORD :
@@ -3940,52 +3938,57 @@ ippValidateAttribute(
     case IPP_TAG_LANGUAGE :
         if (!ipp_regex_begin())
           return (false);
+        locked = true;
 
         for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
 	{
 	  if (!value->string.text)
 	  {
 	    ipp_set_error(IPP_STATUS_ERROR_INTERNAL, _("\"%s\": NULL value."), attr->name);
-	    return (0);
+	    ret = false;
+	    goto done;
 	  }
 
 	  if (!ipp_is_valid_language(attr->name, value->string.text))
 	  {
-	    ipp_regex_end();
-	    return (false);
+	    ret = false;
+	    goto done;
 	  }
 	}
-
-	ipp_regex_end();
         break;
 
     case IPP_TAG_MIMETYPE :
         if (!ipp_regex_begin())
           return (false);
+        locked = true;
 
         for (i = attr->num_values, value = attr->values; i > 0; i --, value ++)
 	{
 	  if (!value->string.text)
 	  {
 	    ipp_set_error(IPP_STATUS_ERROR_INTERNAL, _("\"%s\": NULL value."), attr->name);
-	    return (0);
+	    ret = false;
+	    goto done;
 	  }
 
 	  if (!ipp_is_valid_mimetype(attr->name, value->string.text))
 	  {
-	    ipp_regex_end();
-	    return (false);
+	    ret = false;
+	    goto done;
 	  }
 	}
-
-	ipp_regex_end();
         break;
 
     default :
         break;
   }
 
-  return (true);
+ done:
+
+  if (locked)
+    ipp_regex_end();
+
+  return (ret);
 }
 
 
