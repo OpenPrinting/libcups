@@ -46,7 +46,7 @@ How To Contact The Developers
 The Linux "printing-architecture" mailing list is the primary means of asking
 questions and informally discussing issues and feature requests with the
 OpenPrinting developers.  To subscribe or see the mailing list archives, go
-to <https://subspace.kernel.org/lists.linux.dev.html>.
+to <https://subspace.kernel.org/lists.linux.dev.html#printing-architecture>.
 
 
 Interfaces
