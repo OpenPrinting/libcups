@@ -3610,18 +3610,27 @@ bool					// O - `true` if valid, `false` otherwise
 ippValidateAttributes(ipp_t *ipp)	// I - IPP message
 {
   ipp_attribute_t	*attr;		// Current attribute
+  bool			ret = true;	// Return value
 
 
   if (!ipp)
     return (true);
 
+  if (!ipp_regex_begin())
+    return (false);
+
   for (attr = ipp->attrs; attr; attr = attr->next)
   {
-    if (!ippValidateAttribute(attr))
-      return (false);
+    if (!ipp_validate_attr(attr))
+    {
+      ret = false;
+      break;
+    }
   }
 
-  return (true);
+  ipp_regex_end();
+
+  return (ret);
 }
 
 

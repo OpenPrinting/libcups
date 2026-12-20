@@ -1994,6 +1994,8 @@ do_test(ipp_file_t     *f,		// I - IPP data file
 
 	do
 	{
+	  bool stop = false;	// Drop processing?
+
 	  group_found = found;
 
 	  ippSave(response);
@@ -2051,8 +2053,7 @@ do_test(ipp_file_t     *f,		// I - IPP data file
 	    if (expect->repeat_no_match && repeat_count < expect->repeat_limit)
 	      repeat_test = true;
 
-            ippRestore(response);
-	    break;
+	    stop = true;
 	  }
 
 	  if (found)
@@ -2084,8 +2085,7 @@ do_test(ipp_file_t     *f,		// I - IPP data file
 	    if (expect->repeat_no_match && repeat_count < expect->repeat_limit)
 	      repeat_test = true;
 
-            ippRestore(response);
-	    break;
+	    stop = true;
 	  }
 	  else if (found && !with_value(data, NULL, expect->with_value, expect->with_flags, found, data->buffer, sizeof(data->buffer)))
 	  {
@@ -2108,8 +2108,7 @@ do_test(ipp_file_t     *f,		// I - IPP data file
 	    if (expect->repeat_no_match && repeat_count < expect->repeat_limit)
 	      repeat_test = true;
 
-            ippRestore(response);
-	    break;
+	    stop = true;
 	  }
 	  else if (expect->with_value)
 	  {
@@ -2118,6 +2117,8 @@ do_test(ipp_file_t     *f,		// I - IPP data file
 
 	  if (found && expect->count > 0 && ippGetCount(found) != expect->count)
 	  {
+	    exp_pass = false;
+
 	    if (expect->define_no_match)
 	    {
 	      ippFileSetVar(data->parent, expect->define_no_match, "1");
@@ -2131,12 +2132,13 @@ do_test(ipp_file_t     *f,		// I - IPP data file
 	    if (expect->repeat_no_match && repeat_count < expect->repeat_limit)
 	      repeat_test = true;
 
-            ippRestore(response);
-	    break;
+	    stop = true;
 	  }
 
 	  if (found && expect->same_count_as)
 	  {
+	    exp_pass = false;
+
 	    attrptr = ippFindAttribute(response, expect->same_count_as,
 				       IPP_TAG_ZERO);
 
@@ -2158,9 +2160,14 @@ do_test(ipp_file_t     *f,		// I - IPP data file
 	      if (expect->repeat_no_match && repeat_count < expect->repeat_limit)
 		repeat_test = true;
 
-	      ippRestore(response);
-	      break;
+	      stop = true;
 	    }
+	  }
+
+	  if (stop)
+	  {
+	    ippRestore(response);
+	    break;
 	  }
 
 	  if (found && expect->display_match && (data->output == IPPTOOL_OUTPUT_TEST || (data->output == IPPTOOL_OUTPUT_PLIST && data->outfile != cupsFileStdout())))

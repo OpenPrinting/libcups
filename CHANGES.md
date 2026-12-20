@@ -24,6 +24,8 @@ v3.0.6 - YYYY-MM-DD
 - Fixed `ippDeleteValues` when deleting the last value (Issue #251)
 - Fixed `ipptool` XML output with incorrect UTF-8 data from printer (Issue #257)
 - Fixed `ippFindNextAttribute` with collections (Issue #258)
+- Fixed `ipptool` reporting of "COUNT" and "SAME-COUNT-AS" violations
+  (Issue #259)
 - Fixed deadlock issue in `ippValidateAttribute` (Issue #263)
 - Fixed missing `ippRead` error out with an extra endCollection tag (Issue #265)
 - Fixed `httpSeparateURI` with percent-encoded control characters (Issue #266)
