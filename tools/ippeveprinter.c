@@ -1860,7 +1860,10 @@ create_printer(
   {
     char	temp[1024];		// Temporary string
 
-    printer->hostname = strdup(cupsDNSSDCopyHostName(printer->dnssd, temp, sizeof(temp)));
+    if (!cupsDNSSDCopyHostName(printer->dnssd, temp, sizeof(temp)) || !temp[0])
+      httpGetHostname(NULL, temp, sizeof(temp));
+
+    printer->hostname = strdup(temp);
   }
 
   cupsRWInit(&(printer->rwlock));
