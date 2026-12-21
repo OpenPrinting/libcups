@@ -2529,13 +2529,8 @@ ippReadIO(void        *src,		// I - Data source
 void
 ippRestore(ipp_t *ipp)			// I - IPP message
 {
-  if (ipp)
-  {
-    if (ipp->find > ipp->fstack)
-      ipp->find --;
-    else
-      ipp->find = NULL;
-  }
+  if (ipp && ipp->find > ipp->fstack)
+    ipp->find --;
 }
 
 
@@ -2546,7 +2541,7 @@ ippRestore(ipp_t *ipp)			// I - IPP message
 void
 ippSave(ipp_t *ipp)			// I - IPP message
 {
-  if (ipp && ipp->find < (ipp->fstack + _IPP_MAX_FIND))
+  if (ipp && ipp->find < (ipp->fstack + _IPP_MAX_FIND - 1))
   {
     ipp->find[1] = ipp->find[0];
     ipp->find ++;

@@ -765,6 +765,45 @@ main(int  argc,				// I - Number of command-line arguments
 
     ippDelete(request);
 
+    // Test the find stack limits in ippSave/ippRestore...
+    request = ippNew();
+    ippAddString(request, IPP_TAG_OPERATION, IPP_TAG_CHARSET, "attributes-charset", NULL, "utf-8");
+
+    testBegin("ippSave/ippRestore(%u levels)", (unsigned)(_IPP_MAX_FIND + 1));
+
+    ippFindAttribute(request, "attributes-charset", IPP_TAG_CHARSET);
+
+    for (i = 0; i < (_IPP_MAX_FIND + 1); i ++)
+      ippSave(request);
+
+    if (request->find < request->fstack || request->find >= (request->fstack + _IPP_MAX_FIND))
+    {
+      testEndMessage(false, "find pointer outside of the stack after %u ippSave calls", (unsigned)(_IPP_MAX_FIND + 1));
+      status = 1;
+    }
+    else
+    {
+      for (i = 0; i < (_IPP_MAX_FIND + 1); i ++)
+        ippRestore(request);
+
+      if (request->find != request->fstack)
+      {
+        testEndMessage(false, "find pointer not back at the base of the stack");
+        status = 1;
+      }
+      else if (!ippFindAttribute(request, "attributes-charset", IPP_TAG_CHARSET))
+      {
+        testEndMessage(false, "attributes-charset not found");
+        status = 1;
+      }
+      else
+      {
+        testEnd(true);
+      }
+    }
+
+    ippDelete(request);
+
     // Read the bad collection data and confirm we get an error...
     testBegin("Read Bad Collection from Memory");
 
