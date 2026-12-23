@@ -1979,6 +1979,38 @@ test_file(const char *color)		// I - Media color or `NULL` for default
   ippFileDelete(file);
   ippDelete(attrs);
 
+  // Test that 1setOf string attributes reject trailing IPP_TAG_NOVALUE...
+  {
+    static const ipp_uchar_t bad_1setof_textlang[] =
+    {
+      0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+      0x04,
+      0x35, 0x00, 0x08, 'j', 'o', 'b', '-', 'n', 'a', 'm', 'e',
+      0x00, 0x09, 0x00, 0x02, 'e', 'n', 0x00, 0x03, 'f', 'o', 'o',
+      0x13, 0x00, 0x00, 0x00, 0x00,
+      0x03
+    };
+    _ippdata_t bad_data;
+    ipp_t *bad_ipp;
+
+    testBegin("ippReadIO(1setOf textWithLanguage + no-value)");
+    bad_data.wused   = sizeof(bad_1setof_textlang);
+    bad_data.wsize   = sizeof(bad_1setof_textlang);
+    bad_data.wbuffer = (ipp_uchar_t *)bad_1setof_textlang;
+    bad_data.rpos    = 0;
+    bad_ipp = ippNew();
+    if (ippReadIO(&bad_data, (ipp_io_cb_t)read_cb, true, NULL, bad_ipp) == IPP_STATE_ERROR)
+    {
+      testEnd(true);
+    }
+    else
+    {
+      testEndMessage(false, "expected IPP_STATE_ERROR");
+      status = 1;
+    }
+    ippDelete(bad_ipp);
+  }
+
   return (status);
 }
 
