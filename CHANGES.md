@@ -31,7 +31,8 @@ v3.0.6 - YYYY-MM-DD
 - Fixed `httpSeparateURI` with percent-encoded control characters (Issue #266)
 - Fixed embedded GitHub OAuth metadata.
 - Fixed UTF-8 safe truncation of values with `ippAdd/SetStringf[v]`.
-- Fixed `ipptool` file extension code to look past ".gz" on the end.
+- Fixed `ipptool` to look before the ".gz" in a filename.
+- Fixed nested parentheses with `ippfind`.
 
 
 v3.0.5 - 2026-11-27
