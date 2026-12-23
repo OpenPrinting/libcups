@@ -1597,6 +1597,7 @@ static bool				// O - `true` on success, `false` on failure
 cups_raster_update(cups_raster_t *r)	// I - Raster stream
 {
   bool		ret = true;		// Return value
+  unsigned	bitsPerPixel;		// Expected bits per pixel
   unsigned	bytesPerLine;		// Expected bytes per line
 
 
@@ -1726,7 +1727,29 @@ cups_raster_update(cups_raster_t *r)	// I - Raster stream
     ret = false;
   }
 
-  if ((r->header.cupsColorOrder != CUPS_ORDER_CHUNKED && r->header.cupsBitsPerPixel != r->header.cupsBitsPerColor) || (r->header.cupsColorOrder == CUPS_ORDER_CHUNKED && r->header.cupsBitsPerPixel != (r->header.cupsBitsPerColor * r->header.cupsNumColors)))
+  if (r->header.cupsBitsPerColor < 8 && r->header.cupsNumColors > 4)
+  {
+    _cupsRasterAddError("Invalid bits per color %u.", r->header.cupsBitsPerColor);
+    ret = false;
+  }
+
+  if (r->header.cupsColorOrder == CUPS_ORDER_CHUNKED && r->header.cupsNumColors == 3 && r->header.cupsBitsPerColor < 8)
+  {
+    // Pack as if there are 4 colors per pixel...
+    bitsPerPixel = 4 * r->header.cupsBitsPerColor;
+  }
+  else if (r->header.cupsColorOrder == CUPS_ORDER_CHUNKED)
+  {
+    // Pack N colors per pixel...
+    bitsPerPixel = r->header.cupsNumColors * r->header.cupsBitsPerColor;
+  }
+  else
+  {
+    // Single color/plane per line...
+    bitsPerPixel = r->header.cupsBitsPerColor;
+  }
+
+  if (r->header.cupsBitsPerPixel != bitsPerPixel)
   {
     _cupsRasterAddError("Invalid bits per pixel %u.", r->header.cupsBitsPerPixel);
     ret = false;
