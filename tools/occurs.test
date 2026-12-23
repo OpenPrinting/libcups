@@ -1,0 +1,77 @@
+#
+# Tests for the ipptool OCCURS predicate.
+#
+# This file is used by the "run-tests.sh" script and expects that the printer
+# has at least two jobs.
+#
+# Copyright © 2026 by OpenPrinting.
+#
+# Licensed under Apache License v2.0.  See the file "LICENSE" for more
+# information.
+#
+
+{
+    NAME "OCCURS: All Jobs"
+    OPERATION Get-Jobs
+    GROUP operation-attributes-tag
+    ATTR charset attributes-charset utf-8
+    ATTR language attributes-natural-language en
+    ATTR uri printer-uri $uri
+    ATTR keyword which-jobs all
+    ATTR keyword requested-attributes job-id
+
+    STATUS successful-ok
+
+    # Checks that match...
+    EXPECT attributes-charset OCCURS 1
+    EXPECT attributes-charset OCCURS =1
+    EXPECT attributes-charset OCCURS >0
+    EXPECT attributes-charset OCCURS <2
+    EXPECT ?no-such-attribute OCCURS 0
+    EXPECT-ALL job-id OF-TYPE integer(1:MAX) IN-GROUP job-attributes-tag OCCURS >1
+
+    # Checks that do not match...
+    EXPECT attributes-charset OCCURS 2 DEFINE-NO-MATCH OCCURS_EQUAL_OK
+    EXPECT attributes-charset OCCURS >1 DEFINE-NO-MATCH OCCURS_GREATER_OK
+    EXPECT attributes-charset OCCURS <1 DEFINE-NO-MATCH OCCURS_LESS_OK
+    EXPECT job-id OCCURS 1 DEFINE-MATCH OCCURS_BAD
+    EXPECT ?no-such-attribute OCCURS >0 DEFINE-NO-MATCH OCCURS_NONE_OK
+
+    # These fail if any of the checks above gave the wrong result...
+    EXPECT no-such-attribute IF-NOT-DEFINED OCCURS_EQUAL_OK
+    EXPECT no-such-attribute IF-NOT-DEFINED OCCURS_GREATER_OK
+    EXPECT no-such-attribute IF-NOT-DEFINED OCCURS_LESS_OK
+    EXPECT no-such-attribute IF-NOT-DEFINED OCCURS_NONE_OK
+    EXPECT no-such-attribute IF-DEFINED OCCURS_BAD
+}
+
+{
+    NAME "OCCURS: Get-Jobs With Limit"
+    OPERATION Get-Jobs
+    GROUP operation-attributes-tag
+    ATTR charset attributes-charset utf-8
+    ATTR language attributes-natural-language en
+    ATTR uri printer-uri $uri
+    ATTR integer limit 1
+    ATTR keyword which-jobs all
+    ATTR keyword requested-attributes job-id
+
+    STATUS successful-ok
+
+    EXPECT-ALL job-id OCCURS 1
+}
+
+{
+    NAME "OCCURS: Member Attributes"
+    OPERATION Get-Printer-Attributes
+    GROUP operation-attributes-tag
+    ATTR charset attributes-charset utf-8
+    ATTR language attributes-natural-language en
+    ATTR uri printer-uri $uri
+    ATTR keyword requested-attributes media-col-database,media-col-default
+
+    STATUS successful-ok
+
+    EXPECT media-col-default/media-size OCCURS 1
+    EXPECT-ALL media-col-database/media-size OF-TYPE collection OCCURS >1
+}
