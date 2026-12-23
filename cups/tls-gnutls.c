@@ -18,6 +18,7 @@
 // Local functions...
 //
 
+static bool		gnutls_check_chain(gnutls_session_t session);
 static gnutls_x509_privkey_t gnutls_create_key(cups_credtype_t type);
 static void		gnutls_free_certs(unsigned num_certs, gnutls_x509_crt_t *certs);
 static ssize_t		gnutls_http_read(gnutls_transport_ptr_t ptr, void *data, size_t length);
@@ -1847,9 +1848,11 @@ _httpTLSStart(http_t *http)		// I - Connection to server
 
     if (!have_creds && tls_auto_create && cn)
     {
+      cups_credtype_t	credtype;	// Type of credentials to create
+
       DEBUG_printf("4_httpTLSStart: Auto-create credentials for \"%s\".", cn);
 
-      if (!cupsCreateCredentials(tls_keypath, false, CUPS_CREDPURPOSE_SERVER_AUTH, CUPS_CREDTYPE_DEFAULT, CUPS_CREDUSAGE_DEFAULT_TLS, NULL, NULL, NULL, NULL, NULL, cn, /*email*/NULL, 0, NULL, NULL, time(NULL) + 3650 * 86400))
+      if (!http_default_credtype(&credtype) || !cupsCreateCredentials(tls_keypath, false, CUPS_CREDPURPOSE_SERVER_AUTH, credtype, CUPS_CREDUSAGE_DEFAULT_TLS, NULL, NULL, NULL, NULL, NULL, cn, /*email*/NULL, 0, NULL, NULL, time(NULL) + 3650 * 86400))
       {
 	DEBUG_printf("4_httpTLSStart: cupsCreateCredentials failed: %s", cupsGetErrorString());
 	http->error  = errno = EINVAL;
@@ -1956,6 +1959,26 @@ _httpTLSStart(http_t *http)		// I - Connection to server
   if (tls_options & _HTTP_TLS_DENY_CBC)
     cupsConcatString(priority_string, ":!AES-128-CBC:!AES-256-CBC:!CAMELLIA-128-CBC:!CAMELLIA-256-CBC:!3DES-CBC", sizeof(priority_string));
 
+  if (tls_options & _HTTP_TLS_DENY_RSA)
+  {
+    // Disable RSA key exchange/authentication and RSA signatures...
+    cupsConcatString(priority_string, ":-RSA:-DHE-RSA:-ECDHE-RSA:-SIGN-RSA-SHA1:-SIGN-RSA-SHA224:-SIGN-RSA-SHA256:-SIGN-RSA-SHA384:-SIGN-RSA-SHA512", sizeof(priority_string));
+#  if GNUTLS_VERSION_NUMBER >= 0x03060c
+    cupsConcatString(priority_string, ":-SIGN-RSA-PSS-SHA256:-SIGN-RSA-PSS-SHA384:-SIGN-RSA-PSS-SHA512:-SIGN-RSA-PSS-RSAE-SHA256:-SIGN-RSA-PSS-RSAE-SHA384:-SIGN-RSA-PSS-RSAE-SHA512", sizeof(priority_string));
+#  endif // GNUTLS_VERSION_NUMBER >= 0x03060c
+  }
+
+  if (tls_options & _HTTP_TLS_DENY_ECC)
+  {
+    // Disable ECDSA authentication and ECDSA/EdDSA signatures...
+    cupsConcatString(priority_string, ":-ECDHE-ECDSA:-SIGN-ECDSA-SHA1:-SIGN-ECDSA-SHA224:-SIGN-ECDSA-SHA256:-SIGN-ECDSA-SHA384:-SIGN-ECDSA-SHA512", sizeof(priority_string));
+#  if GNUTLS_VERSION_NUMBER >= 0x03060c
+    cupsConcatString(priority_string, ":-SIGN-ECDSA-SECP256R1-SHA256:-SIGN-ECDSA-SECP384R1-SHA384:-SIGN-ECDSA-SECP521R1-SHA512:-SIGN-EDDSA-ED25519:-SIGN-EDDSA-ED448", sizeof(priority_string));
+#  endif // GNUTLS_VERSION_NUMBER >= 0x03060c
+  }
+
+  DEBUG_printf("4_httpTLSStart: priority_string=\"%s\"", priority_string);
+
 #ifdef HAVE_GNUTLS_PRIORITY_SET_DIRECT
   status = gnutls_priority_set_direct(http->tls, priority_string, NULL);
 
@@ -2027,6 +2050,23 @@ _httpTLSStart(http_t *http)		// I - Connection to server
 
   // Restore the previous timeout settings...
   httpSetTimeout(http, old_timeout, old_cb, old_data);
+
+  if (http->mode == _HTTP_MODE_CLIENT && (tls_options & (_HTTP_TLS_DENY_RSA | _HTTP_TLS_DENY_ECC)) && !gnutls_check_chain(http->tls))
+  {
+    // Server certificate chain uses a denied key type...
+    DEBUG_puts("4_httpTLSStart: Server certificate chain uses a denied key type, returning false.");
+    _cupsSetError(IPP_STATUS_ERROR_CUPS_PKI, _("Server certificate chain uses a denied key type."), true);
+
+    http->error  = EINVAL;
+    http->status = HTTP_STATUS_ERROR;
+
+    gnutls_bye(http->tls, GNUTLS_SHUT_WR);
+    gnutls_deinit(http->tls);
+    _httpFreeCredentials(credentials);
+    http->tls = NULL;
+
+    return (false);
+  }
 
   http->tls_credentials = credentials;
 
@@ -2114,6 +2154,72 @@ _httpUseCredentials(
     hcreds->use ++;
 
   return (hcreds);
+}
+
+
+//
+// 'gnutls_check_chain()' - Check the peer's certificate chain against the "DenyRSA" and "DenyECC" options.
+//
+// Every certificate's public key and signature are checked, so a chain that
+// includes an RSA CA is rejected by "DenyRSA" even when the server's own key
+// is ECDSA.
+//
+
+static bool				// O - `true` if allowed, `false` otherwise
+gnutls_check_chain(
+    gnutls_session_t session)		// I - TLS session
+{
+  unsigned		i,		// Looping var
+			count = 0;	// Number of certificates
+  const gnutls_datum_t	*certs;		// Certificates
+  bool			ret = true;	// Return value
+
+
+  if ((certs = gnutls_certificate_get_peers(session, &count)) == NULL)
+    return (true);
+
+  for (i = 0; i < count && ret; i ++)
+  {
+    gnutls_x509_crt_t	cert;		// Current certificate
+    int			types[2];	// Public key and signature key types
+    size_t		j;		// Looping var
+
+    if (gnutls_x509_crt_init(&cert) < 0)
+      return (false);
+
+    if (gnutls_x509_crt_import(cert, certs + i, GNUTLS_X509_FMT_DER) < 0)
+    {
+      gnutls_x509_crt_deinit(cert);
+      return (false);
+    }
+
+    types[0] = gnutls_x509_crt_get_pk_algorithm(cert, NULL);
+    types[1] = (int)gnutls_sign_get_pk_algorithm((gnutls_sign_algorithm_t)gnutls_x509_crt_get_signature_algorithm(cert));
+
+    gnutls_x509_crt_deinit(cert);
+
+    DEBUG_printf("4gnutls_check_chain: certs[%u] keytype=%d, sigtype=%d", i, types[0], types[1]);
+
+    for (j = 0; j < 2; j ++)
+    {
+      if ((tls_options & _HTTP_TLS_DENY_RSA) && types[j] == GNUTLS_PK_RSA)
+        ret = false;
+#if GNUTLS_VERSION_NUMBER >= 0x030600
+      if ((tls_options & _HTTP_TLS_DENY_RSA) && types[j] == GNUTLS_PK_RSA_PSS)
+        ret = false;
+      if ((tls_options & _HTTP_TLS_DENY_ECC) && types[j] == GNUTLS_PK_EDDSA_ED25519)
+        ret = false;
+#endif // GNUTLS_VERSION_NUMBER >= 0x030600
+#if GNUTLS_VERSION_NUMBER >= 0x03060c
+      if ((tls_options & _HTTP_TLS_DENY_ECC) && types[j] == GNUTLS_PK_EDDSA_ED448)
+        ret = false;
+#endif // GNUTLS_VERSION_NUMBER >= 0x03060c
+      if ((tls_options & _HTTP_TLS_DENY_ECC) && types[j] == GNUTLS_PK_EC)
+        ret = false;
+    }
+  }
+
+  return (ret);
 }
 
 
