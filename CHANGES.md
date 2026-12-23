@@ -33,6 +33,7 @@ v3.0.6 - YYYY-MM-DD
 - Fixed UTF-8 safe truncation of values with `ippAdd/SetStringf[v]`.
 - Fixed `ipptool` to look before the ".gz" in a filename.
 - Fixed nested parentheses with `ippfind`.
+- Fixed saving of public certificates when no private key is available.
 
 
 v3.0.5 - 2026-11-27
