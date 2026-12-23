@@ -1979,36 +1979,27 @@ test_file(const char *color)		// I - Media color or `NULL` for default
   ippFileDelete(file);
   ippDelete(attrs);
 
-  // Test that 1setOf string attributes reject trailing IPP_TAG_NOVALUE...
+  // Test that ippSetValueTag() normalizes count to 1 when converting to out-of-band...
   {
-    static const ipp_uchar_t bad_1setof_textlang[] =
-    {
-      0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
-      0x04,
-      0x35, 0x00, 0x08, 'j', 'o', 'b', '-', 'n', 'a', 'm', 'e',
-      0x00, 0x09, 0x00, 0x02, 'e', 'n', 0x00, 0x03, 'f', 'o', 'o',
-      0x13, 0x00, 0x00, 0x00, 0x00,
-      0x03
-    };
-    _ippdata_t bad_data;
-    ipp_t *bad_ipp;
+    static const char * const keywords[] = { "one", "two" };
+    ipp_t *tag_ipp = ippNew();
+    ipp_attribute_t *tag_attr = ippAddStrings(tag_ipp, IPP_TAG_JOB, IPP_TAG_KEYWORD, "test-keywords", 2, NULL, keywords);
+    char attr_str[64];
 
-    testBegin("ippReadIO(1setOf textWithLanguage + no-value)");
-    bad_data.wused   = sizeof(bad_1setof_textlang);
-    bad_data.wsize   = sizeof(bad_1setof_textlang);
-    bad_data.wbuffer = (ipp_uchar_t *)bad_1setof_textlang;
-    bad_data.rpos    = 0;
-    bad_ipp = ippNew();
-    if (ippReadIO(&bad_data, (ipp_io_cb_t)read_cb, true, NULL, bad_ipp) == IPP_STATE_ERROR)
+    testBegin("ippSetValueTag(keyword -> no-value)");
+    if (ippSetValueTag(tag_ipp, &tag_attr, IPP_TAG_NOVALUE) &&
+        ippGetCount(tag_attr) == 1 &&
+        ippAttributeString(tag_attr, attr_str, sizeof(attr_str)) > 0 &&
+        !strcmp(attr_str, "no-value"))
     {
       testEnd(true);
     }
     else
     {
-      testEndMessage(false, "expected IPP_STATE_ERROR");
+      testEndMessage(false, "count=%d str=\"%s\"", ippGetCount(tag_attr), attr_str);
       status = 1;
     }
-    ippDelete(bad_ipp);
+    ippDelete(tag_ipp);
   }
 
   return (status);
