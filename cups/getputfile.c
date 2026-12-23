@@ -151,6 +151,9 @@ cupsGetFd(http_t     *http,		// I - Connection to server or @code CUPS_HTTP_DEFA
     // Yes, copy the file...
     while ((bytes = httpRead(http, buffer, sizeof(buffer))) > 0)
       write(fd, buffer, (size_t)bytes);
+
+    if (bytes < 0)
+      status = HTTP_STATUS_ERROR;
   }
   else
   {

@@ -3912,7 +3912,7 @@ http_read_chunk(http_t *http,		// I - HTTP connection
     if (!httpGets(http, http->line, sizeof(http->line)))
     {
       DEBUG_puts("8http_read_chunk: Could not get end of chunk.");
-      return (0);
+      return (-1);
     }
 
     // Read the chunk header as needed...
@@ -3921,14 +3921,15 @@ http_read_chunk(http_t *http,		// I - HTTP connection
       if (!httpGets(http, http->line, sizeof(http->line)))
       {
 	DEBUG_puts("8http_read_chunk: Could not get chunk header.");
-	return (0);
+	return (-1);
       }
     }
 
     if (!_cups_isxdigit(http->line[0]))
     {
       DEBUG_printf("8http_read_chunk: Bad chunk header '%s'.", http->line);
-      return (0);
+      http->error = EIO;
+      return (-1);
     }
 
     http->data_remaining = strtoll(http->line, &lineptr, 16);
@@ -3936,7 +3937,8 @@ http_read_chunk(http_t *http,		// I - HTTP connection
     if (lineptr && *lineptr && *lineptr != ';' && !_cups_isspace(*lineptr))
     {
       DEBUG_printf("8http_read_chunk: Bad chunk header '%s'.", http->line);
-      return (0);
+      http->error = EIO;
+      return (-1);
     }
 
     DEBUG_printf("8http_read_chunk: Got chunk header '%s' (length=" CUPS_LLFMT ")", http->line, CUPS_LLCAST http->data_remaining);
