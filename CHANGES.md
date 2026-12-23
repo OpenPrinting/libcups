@@ -4,8 +4,6 @@ Changes in libcups
 v3.0.6 - YYYY-MM-DD
 -------------------
 
-- Added `httpSetTraceCallback` and `httpSetTraceFile` APIs and an `ipptool`
-  "--trace" option for logging unencrypted HTTP traffic (Issue #8)
 - Updated the documentation for `cupsRasterRead/WritePixels` to be explicit that
   only whole lines of raster pixels can be read/written at a time.
 - Updated `ippValidateAttribute` to allow mixed case for naturalLanguage values.
