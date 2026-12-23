@@ -93,7 +93,8 @@ typedef struct ipptool_expect_s		// Expected attribute info
 		*define_match,		// Variable to define on match
 		*define_no_match,	// Variable to define on no-match
 		*define_value,		// Variable to define with value
-		*display_match;		// Message to display on a match
+		*display_match,		// Message to display on a match
+		*display_warning;	// Warning to display on a match
   ipptool_content_t with_content;	// WITH-*-CONTENT value
   cups_array_t	*with_mime_types;	// WITH-*-MIME-TYPES value(s)
   char		*save_filespec;		// SAVE-*-CONTENT filespec
@@ -127,7 +128,8 @@ typedef struct ipptool_status_s		// Status info
 		*if_not_defined;	// Only required if variable(s) are not defined
   char		*define_match,		// Variable to define on match
 		*define_no_match,	// Variable to define on no-match
-		*define_value;		// Variable to define with value
+		*define_value,		// Variable to define with value
+		*display_warning;	// Warning to display on a match
   int		repeat_limit;		// Maximum number of times to repeat
   bool		repeat_match,		// Repeat the test when it does not match
 		repeat_no_match;	// Repeat the test when it matches
@@ -170,7 +172,8 @@ typedef struct ipptool_test_s		// Test Data
 
   // Per-Test State
   ipp_op_t	op;			// Operation code
-  cups_array_t	*errors;		// Errors array
+  cups_array_t	*errors,		// Errors array
+		*warnings;		// Warnings array
   bool		prev_pass,		// Result of previous test
 		skip_previous;		// Skip on previous test failure?
   char		compression[16];	// COMPRESSION value
@@ -876,6 +879,7 @@ alloc_data(void)
   data->def_transfer   = IPPTOOL_TRANSFER_AUTO;
   data->def_version    = 20;
   data->errors         = cupsArrayNew(NULL, NULL, NULL, 0, _cupsArrayStrdup, _cupsArrayFree);
+  data->warnings       = cupsArrayNew(NULL, NULL, NULL, 0, _cupsArrayStrdup, _cupsArrayFree);
   data->pass           = true;
   data->prev_pass      = true;
   data->request_id     = (cupsGetRand() % 1000) * 137 + 1;
@@ -933,6 +937,7 @@ clear_data(ipptool_test_t *data)	// I - Test data
 
 
   cupsArrayClear(data->errors);
+  cupsArrayClear(data->warnings);
 
   for (i = 0; i < data->num_displayed; i ++)
     free(data->displayed[i]);
@@ -950,6 +955,7 @@ clear_data(ipptool_test_t *data)	// I - Test data
     free(expect->define_no_match);
     free(expect->define_value);
     free(expect->display_match);
+    free(expect->display_warning);
     cupsArrayDelete(expect->with_mime_types);
     free(expect->save_filespec);
   }
@@ -962,6 +968,7 @@ clear_data(ipptool_test_t *data)	// I - Test data
     free(data->statuses[i].define_match);
     free(data->statuses[i].define_no_match);
     free(data->statuses[i].define_value);
+    free(data->statuses[i].display_warning);
   }
   data->num_statuses = 0;
 
@@ -1752,6 +1759,7 @@ do_test(ipp_file_t     *f,		// I - IPP data file
 
     // Check results of request...
     cupsArrayClear(data->errors);
+    cupsArrayClear(data->warnings);
 
     if (httpGetVersion(data->http) != HTTP_VERSION_1_1)
     {
@@ -1948,6 +1956,9 @@ do_test(ipp_file_t     *f,		// I - IPP data file
 
 	    if (data->statuses[i].define_match)
 	      ippFileSetVar(data->parent, data->statuses[i].define_match, "1");
+
+	    if (data->statuses[i].display_warning)
+	      cupsArrayAdd(data->warnings, data->statuses[i].display_warning);
 	  }
 	  else
 	  {
@@ -2036,7 +2047,7 @@ do_test(ipp_file_t     *f,		// I - IPP data file
 	      ippFileSetVar(data->parent, expect->define_no_match, "1");
 	      exp_pass = true;
 	    }
-	    else if (!expect->define_match && !expect->define_value)
+	    else if (!expect->define_match && !expect->define_value && !expect->display_warning)
 	    {
 	      if (found && expect->not_expect && !expect->with_value && !expect->with_value_from)
 	      {
@@ -2088,7 +2099,7 @@ do_test(ipp_file_t     *f,		// I - IPP data file
 	      ippFileSetVar(data->parent, expect->define_no_match, "1");
 	      exp_pass = true;
 	    }
-	    else if (!expect->define_match && !expect->define_value && ((!expect->repeat_match && !expect->repeat_no_match) || repeat_count >= expect->repeat_limit))
+	    else if (!expect->define_match && !expect->define_value && !expect->display_warning && ((!expect->repeat_match && !expect->repeat_no_match) || repeat_count >= expect->repeat_limit))
 	    {
 	      add_stringf(exp_errors, "EXPECTED: %s WITH-VALUES-FROM %s", expect->name, expect->with_value_from);
 
@@ -2107,7 +2118,7 @@ do_test(ipp_file_t     *f,		// I - IPP data file
 	      ippFileSetVar(data->parent, expect->define_no_match, "1");
 	      exp_pass = true;
 	    }
-	    else if (!expect->define_match && !expect->define_value &&
+	    else if (!expect->define_match && !expect->define_value && !expect->display_warning &&
 		     !expect->repeat_match && (!expect->repeat_no_match || repeat_count >= expect->repeat_limit))
 	    {
 	      if (expect->with_flags & IPPTOOL_WITH_REGEX)
@@ -2137,7 +2148,7 @@ do_test(ipp_file_t     *f,		// I - IPP data file
 	      ippFileSetVar(data->parent, expect->define_no_match, "1");
 	      exp_pass = true;
 	    }
-	    else if (!expect->define_match && !expect->define_value)
+	    else if (!expect->define_match && !expect->define_value && !expect->display_warning)
 	    {
 	      add_stringf(exp_errors, "EXPECTED: %s COUNT %u (got %u)", expect->name, (unsigned)expect->count, (unsigned)ippGetCount(found));
 	    }
@@ -2162,7 +2173,7 @@ do_test(ipp_file_t     *f,		// I - IPP data file
 		ippFileSetVar(data->parent, expect->define_no_match, "1");
 	        exp_pass = true;
 	      }
-	      else if (!expect->define_match && !expect->define_value)
+	      else if (!expect->define_match && !expect->define_value && !expect->display_warning)
 	      {
 		if (!attrptr)
 		  add_stringf(exp_errors, "EXPECTED: %s (%u values) SAME-COUNT-AS %s (not returned)", expect->name, (unsigned)ippGetCount(found), expect->same_count_as);
@@ -2185,6 +2196,13 @@ do_test(ipp_file_t     *f,		// I - IPP data file
 
 	  if (found && expect->display_match && (data->output == IPPTOOL_OUTPUT_TEST || (data->output == IPPTOOL_OUTPUT_PLIST && data->outfile != cupsFileStdout())))
 	    cupsFilePrintf(cupsFileStdout(), "\n%s\n\n", expect->display_match);
+
+	  if ((found || expect->not_expect) && expect->display_warning)
+	  {
+	    cupsArrayAdd(data->warnings, expect->display_warning);
+
+	    exp_pass = true;
+	  }
 
 	  if (found && expect->define_match)
 	  {
@@ -2334,6 +2352,14 @@ do_test(ipp_file_t     *f,		// I - IPP data file
     cupsFilePuts(data->outfile, data->prev_pass ? "<true />\n" : "<false />\n");
     cupsFilePuts(data->outfile, "<key>StatusCode</key>\n");
     print_xml_string(data->outfile, "string", ippErrorString(cupsGetError()));
+    if (cupsArrayGetCount(data->warnings) > 0)
+    {
+      cupsFilePuts(data->outfile, "<key>Warnings</key>\n");
+      cupsFilePuts(data->outfile, "<array>\n");
+      for (error = (char *)cupsArrayGetFirst(data->warnings); error; error = (char *)cupsArrayGetNext(data->warnings))
+	print_xml_string(data->outfile, "string", error);
+      cupsFilePuts(data->outfile, "</array>\n");
+    }
     cupsFilePuts(data->outfile, "<key>ResponseAttributes</key>\n");
     cupsFilePuts(data->outfile, "<array>\n");
     cupsFilePuts(data->outfile, "<dict>\n");
@@ -2394,6 +2420,9 @@ do_test(ipp_file_t     *f,		// I - IPP data file
   if (data->output == IPPTOOL_OUTPUT_TEST || (data->output == IPPTOOL_OUTPUT_PLIST && data->outfile != cupsFileStdout()))
   {
     cupsFilePuts(cupsFileStdout(), data->prev_pass ? "PASS]\n" : "FAIL]\n");
+
+    for (error = (char *)cupsArrayGetFirst(data->warnings); error; error = (char *)cupsArrayGetNext(data->warnings))
+      cupsFilePrintf(cupsFileStdout(), "        WARNING: %s\n", error);
 
     if (!data->prev_pass || (data->verbosity && response))
     {
@@ -2773,6 +2802,7 @@ free_data(ipptool_test_t *data)		// I - Test data
 
   ippFileDelete(data->parent);
   cupsArrayDelete(data->errors);
+  cupsArrayDelete(data->warnings);
 
   free(data);
 }
@@ -5269,6 +5299,7 @@ token_cb(ipp_file_t     *f,		// I - IPP file data
 	_cups_strcasecmp(token, "DEFINE-NO-MATCH") &&
 	_cups_strcasecmp(token, "DEFINE-VALUE") &&
 	_cups_strcasecmp(token, "DISPLAY-MATCH") &&
+	_cups_strcasecmp(token, "DISPLAY-WARNING") &&
 	_cups_strcasecmp(token, "IF-DEFINED") &&
 	_cups_strcasecmp(token, "IF-NOT-DEFINED") &&
 	_cups_strcasecmp(token, "IN-GROUP") &&
@@ -5298,6 +5329,7 @@ token_cb(ipp_file_t     *f,		// I - IPP file data
 
     if (_cups_strcasecmp(token, "DEFINE-MATCH") &&
 	_cups_strcasecmp(token, "DEFINE-NO-MATCH") &&
+	_cups_strcasecmp(token, "DISPLAY-WARNING") &&
 	_cups_strcasecmp(token, "IF-DEFINED") &&
 	_cups_strcasecmp(token, "IF-NOT-DEFINED") &&
 	_cups_strcasecmp(token, "REPEAT-LIMIT") &&
@@ -5731,6 +5763,7 @@ token_cb(ipp_file_t     *f,		// I - IPP file data
 
       data->last_status->define_match    = NULL;
       data->last_status->define_no_match = NULL;
+      data->last_status->display_warning = NULL;
       data->last_status->if_defined      = NULL;
       data->last_status->if_not_defined  = NULL;
       data->last_status->repeat_limit    = 1000;
@@ -5877,6 +5910,30 @@ token_cb(ipp_file_t     *f,		// I - IPP file data
       else
       {
 	print_fatal_error(data, "DISPLAY-MATCH without a preceding EXPECT on line %d of '%s'.", ippFileGetLineNumber(f), ippFileGetFilename(f));
+	return (false);
+      }
+    }
+    else if (!_cups_strcasecmp(token, "DISPLAY-WARNING"))
+    {
+      if (!ippFileReadToken(f, temp, sizeof(temp)))
+      {
+	print_fatal_error(data, "Missing DISPLAY-WARNING message on line %d of '%s'.", ippFileGetLineNumber(f), ippFileGetFilename(f));
+	return (false);
+      }
+
+      ippFileExpandVars(f, value, temp, sizeof(value));
+
+      if (data->last_expect)
+      {
+	data->last_expect->display_warning = strdup(value);
+      }
+      else if (data->last_status)
+      {
+	data->last_status->display_warning = strdup(value);
+      }
+      else
+      {
+	print_fatal_error(data, "DISPLAY-WARNING without a preceding EXPECT or STATUS on line %d of '%s'.", ippFileGetLineNumber(f), ippFileGetFilename(f));
 	return (false);
       }
     }
