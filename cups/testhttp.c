@@ -21,7 +21,9 @@
 //
 
 #include "cups-private.h"
+#include "thread.h"
 #include "test-internal.h"
+#include <zlib.h>
 
 
 //
@@ -281,6 +283,48 @@ static const char * const base64_tests[][2] =
 //
 
 static bool	test_date(time_t t);
+#ifndef _WIN32
+static void *
+reconnect_gzip_server(void *arg)	// I - listen_fd
+{
+  int		listen_fd = *(int *)arg;// Listener socket
+  int		cfd;			// Client socket
+  char		req[1024];		// Request buffer
+  z_stream	zs;			// Compression stream
+  unsigned char	gz[256];		// Compressed payload
+  const char	*plain = "hello compressed world - this is a long enough payload";
+  char		hdr[256];		// HTTP header
+  int		hlen;			// Header length
+
+  memset(&zs, 0, sizeof(zs));
+  deflateInit2(&zs, Z_DEFAULT_COMPRESSION, Z_DEFLATED, 15 + 16, 8, Z_DEFAULT_STRATEGY);
+  zs.next_in   = (Bytef *)plain;
+  zs.avail_in  = (uInt)strlen(plain);
+  zs.next_out  = gz;
+  zs.avail_out = (uInt)sizeof(gz);
+  deflate(&zs, Z_FINISH);
+  deflateEnd(&zs);
+
+  if ((cfd = accept(listen_fd, NULL, NULL)) >= 0)
+  {
+    recv(cfd, req, sizeof(req), 0);
+    hlen = snprintf(hdr, sizeof(hdr), "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: %lu\r\n\r\n", (unsigned long)zs.total_out);
+    send(cfd, hdr, (size_t)hlen, 0);
+    send(cfd, (const char *)gz, zs.total_out, 0);
+    close(cfd);
+  }
+
+  if ((cfd = accept(listen_fd, NULL, NULL)) >= 0)
+  {
+    const char *resp2 = "HTTP/1.1 200 OK\r\nContent-Length: 13\r\nConnection: close\r\n\r\nplain-payload";
+    recv(cfd, req, sizeof(req), 0);
+    send(cfd, resp2, strlen(resp2), 0);
+    close(cfd);
+  }
+
+  return (NULL);
+}
+#endif // !_WIN32
 
 
 //
@@ -585,6 +629,82 @@ main(int  argc,				// I - Number of command-line arguments
     }
     else
       testEnd(true);
+
+#ifndef _WIN32
+    // httpConnectAgain() resets active content-coding state...
+    {
+      int		listen_fd;	// Listener socket
+      http_addr_t	listen_addr;	// Listener address
+      socklen_t		addrlen;	// Address length
+      cups_thread_t	tid;		// Server thread
+      ssize_t		r1, r2;		// Read results
+
+      testBegin("httpConnectAgain(resets gzip content-coding state)");
+
+      listen_fd = socket(AF_INET, SOCK_STREAM, 0);
+      memset(&listen_addr, 0, sizeof(listen_addr));
+      listen_addr.ipv4.sin_family      = AF_INET;
+      listen_addr.ipv4.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+      listen_addr.ipv4.sin_port        = 0;
+      addrlen = sizeof(listen_addr.ipv4);
+
+      if (listen_fd < 0 || bind(listen_fd, &listen_addr.addr, addrlen) < 0 || getsockname(listen_fd, &listen_addr.addr, &addrlen) < 0 || listen(listen_fd, 2) < 0)
+      {
+        if (listen_fd >= 0)
+          close(listen_fd);
+        testEndMessage(false, "unable to bind loopback socket");
+        failures ++;
+      }
+      else
+      {
+        tid  = cupsThreadCreate((cups_thread_func_t)reconnect_gzip_server, &listen_fd);
+        http = httpConnect("127.0.0.1", ntohs(listen_addr.ipv4.sin_port), NULL, AF_UNSPEC, HTTP_ENCRYPTION_NEVER, true, 5000, NULL);
+
+        if (!http || !httpWriteRequest(http, "GET", "/gz"))
+        {
+          testEndMessage(false, "unable to connect/send first request");
+          failures ++;
+        }
+        else
+        {
+          while (httpUpdate(http) == HTTP_STATUS_CONTINUE)
+            ;
+
+          r1 = httpRead(http, buffer, 5);
+          if (r1 != 5 || !httpConnectAgain(http, 5000, NULL))
+          {
+            testEndMessage(false, "r1=%ld or httpConnectAgain failed", (long)r1);
+            failures ++;
+          }
+          else
+          {
+            httpClearFields(http);
+            httpWriteRequest(http, "GET", "/plain");
+            while (httpUpdate(http) == HTTP_STATUS_CONTINUE)
+              ;
+
+            r2 = httpRead(http, buffer, sizeof(buffer) - 1);
+            if (r2 > 0)
+              buffer[r2] = '\0';
+
+            if (r2 == 13 && !strcmp(buffer, "plain-payload"))
+            {
+              testEnd(true);
+            }
+            else
+            {
+              testEndMessage(false, "got r2=%ld (\"%s\"), expected 13 (\"plain-payload\")", (long)r2, r2 > 0 ? buffer : "");
+              failures ++;
+            }
+          }
+        }
+
+        httpClose(http);
+        cupsThreadWait(tid);
+        close(listen_fd);
+      }
+    }
+#endif // !_WIN32
 
     return (failures);
   }
