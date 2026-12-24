@@ -3223,7 +3223,10 @@ ippSetValueTag(
     case IPP_TAG_ADMINDEFINE :
         // Free any existing values...
         if ((*attr)->num_values > 0)
+        {
           ipp_free_values(*attr, 0, (*attr)->num_values);
+          (*attr)->num_values = 1;
+        }
 
         // Set out-of-band value...
         (*attr)->value_tag = value_tag;

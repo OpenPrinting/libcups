@@ -1979,6 +1979,29 @@ test_file(const char *color)		// I - Media color or `NULL` for default
   ippFileDelete(file);
   ippDelete(attrs);
 
+  // Test that ippSetValueTag() normalizes count to 1 when converting to out-of-band...
+  {
+    static const char * const keywords[] = { "one", "two" };
+    ipp_t *tag_ipp = ippNew();
+    ipp_attribute_t *tag_attr = ippAddStrings(tag_ipp, IPP_TAG_JOB, IPP_TAG_KEYWORD, "test-keywords", 2, NULL, keywords);
+    char attr_str[64];
+
+    testBegin("ippSetValueTag(keyword -> no-value)");
+    if (ippSetValueTag(tag_ipp, &tag_attr, IPP_TAG_NOVALUE) &&
+        ippGetCount(tag_attr) == 1 &&
+        ippAttributeString(tag_attr, attr_str, sizeof(attr_str)) > 0 &&
+        !strcmp(attr_str, "no-value"))
+    {
+      testEnd(true);
+    }
+    else
+    {
+      testEndMessage(false, "count=%d str=\"%s\"", ippGetCount(tag_attr), attr_str);
+      status = 1;
+    }
+    ippDelete(tag_ipp);
+  }
+
   return (status);
 }
 
