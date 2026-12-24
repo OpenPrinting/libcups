@@ -29,6 +29,7 @@ v3.0.6 - YYYY-MM-DD
 - Fixed deadlock issue in `ippValidateAttribute` (Issue #263)
 - Fixed missing `ippRead` error out with an extra endCollection tag (Issue #265)
 - Fixed `httpSeparateURI` with percent-encoded control characters (Issue #266)
+- Fixed `httpConnectAgain` not resetting (de)compression state (Issue #274)
 - Fixed embedded GitHub OAuth metadata.
 - Fixed UTF-8 safe truncation of values with `ippAdd/SetStringf[v]`.
 - Fixed `ipptool` to look before the ".gz" in a filename.
