@@ -502,19 +502,24 @@ cupsRasterInitHeader(
 
     if (sheet_back)
     {
-      if (!strcmp(sheet_back, "flipped"))
+      bool	flipped = !strcmp(sheet_back, "flipped");		// Reverse one axis
+      bool	manual_tumble = !strcmp(sheet_back, "manual-tumble");	// Rotate for short-edge binding
+      bool	rotated = !strcmp(sheet_back, "rotated");		// Rotate for long-edge binding
+
+      // Apply the back side transforms from PWG 5102.4, Table 9.
+      if (h->Duplex && flipped)
       {
         if (h->Tumble)
           h->cupsInteger[CUPS_RASTER_PWG_CrossFeedTransform] = 0xffffffffU;
         else
           h->cupsInteger[CUPS_RASTER_PWG_FeedTransform] = 0xffffffffU;
       }
-      else if ((!strcmp(sheet_back, "manual-tumble") && h->Tumble) || (!strcmp(sheet_back, "rotated") || !h->Tumble))
+      else if (h->Duplex && ((manual_tumble && h->Tumble) || (rotated && !h->Tumble)))
       {
 	h->cupsInteger[CUPS_RASTER_PWG_CrossFeedTransform] = 0xffffffffU;
 	h->cupsInteger[CUPS_RASTER_PWG_FeedTransform]      = 0xffffffffU;
       }
-      else if (strcmp(sheet_back, "normal"))
+      else if (!flipped && !manual_tumble && !rotated && strcmp(sheet_back, "normal"))
       {
 	_cupsRasterAddError("Unsupported sheet_back value '%s'.", sheet_back);
 	DEBUG_puts("1cupsRasterInitHeader: Returning false.");
