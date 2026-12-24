@@ -115,6 +115,9 @@ blockquote {
 ] [
 <strong>--stop-after-include-error</strong>
 ] [
+<strong>--trace</strong>
+<em>FILENAME</em>
+] [
 <strong>--user-agent</strong>
 <em>USER-AGENT</em>
 ] [
@@ -219,6 +222,19 @@ to stop if an error occurs in an included file. Normally
 <strong>ipptool</strong>
 will continue with subsequent tests after the INCLUDE directive.
 </p>
+    <p style="margin-left: 2.5em; text-indent: -2.5em;"><strong>--trace </strong><em>FILENAME</em><br>
+Logs a copy of all HTTP traffic to the named file.
+The trace contains the unencrypted HTTP requests and responses, so it can be
+used to analyze the traffic of an encrypted connection without sharing any TLS
+keys.
+The file is a hex dump that can be converted to a capture file with the
+Wireshark
+<strong>text2pcap</strong>
+program, for example:
+</p>
+    <pre>
+    text2pcap -D -t &quot;%H:%M:%S.%f&quot; -T 50000,631 trace.txt trace.pcapng
+</pre>
     <p style="margin-left: 2.5em; text-indent: -2.5em;"><strong>--user-agent </strong><em>USER-AGENT</em><br>
 Specifies the HTTP User-Agent string to use.
 The default is based on the

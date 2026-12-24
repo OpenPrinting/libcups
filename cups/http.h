@@ -406,6 +406,8 @@ typedef bool (*http_resolve_cb_t)(void *data);
 					// @link httpResolveURI@ callback
 typedef bool (*http_timeout_cb_t)(http_t *http, void *user_data);
 					// HTTP timeout callback
+typedef void (*http_trace_cb_t)(http_t *http, bool outgoing, const char *data, size_t datalen, void *user_data);
+					// HTTP trace callback
 
 
 //
@@ -498,6 +500,8 @@ extern void		httpSetField(http_t *http, http_field_t field, const char *value) _
 extern void		httpSetKeepAlive(http_t *http, http_keepalive_t keep_alive) _CUPS_PUBLIC;
 extern void		httpSetLength(http_t *http, size_t length) _CUPS_PUBLIC;
 extern void		httpSetTimeout(http_t *http, double timeout, http_timeout_cb_t cb, void *user_data) _CUPS_PUBLIC;
+extern void		httpSetTraceCallback(http_t *http, http_trace_cb_t cb, void *user_data) _CUPS_PUBLIC;
+extern bool		httpSetTraceFile(http_t *http, const char *filename) _CUPS_PUBLIC;
 extern void		httpShutdown(http_t *http) _CUPS_PUBLIC;
 extern const char	*httpStateString(http_state_t state) _CUPS_PUBLIC;
 extern const char	*httpStatusString(http_status_t status) _CUPS_PUBLIC;

@@ -150,6 +150,7 @@ typedef struct ipptool_test_s		// Test Data
 
   char		*bearer_token,		// HTTP Bearer token
 		*client_name,		// TLS client certificate name
+		*trace_file,		// HTTP trace file, if any
 		*user_agent;		// HTTP User-Agent value, if any
 
   // Test Defaults
@@ -379,6 +380,19 @@ main(int  argc,				// I - Number of command-line args
     else if (!strcmp(argv[i], "--stop-after-include-error"))
     {
       data->stop_after_include_error = true;
+    }
+    else if (!strcmp(argv[i], "--trace"))
+    {
+      i ++;
+
+      if (i >= argc)
+      {
+	cupsLangPrintf(stderr, _("%s: Missing filename after '%s'."), "ipptool", argv[i - 1]);
+	free_data(data);
+	return (usage(stderr));
+      }
+
+      data->trace_file = argv[i];
     }
     else if (!strcmp(argv[i], "--user-agent"))
     {
@@ -1080,6 +1094,13 @@ connect_printer(ipptool_test_t *data)	// I - Test data
     return (NULL);
   }
 
+  if (data->trace_file && !httpSetTraceFile(http, data->trace_file))
+  {
+    print_fatal_error(data, "Unable to open trace file \"%s\": %s", data->trace_file, strerror(errno));
+    httpClose(http);
+    return (NULL);
+  }
+
   if (data->bearer_token)
     httpSetAuthString(http, "Bearer", data->bearer_token);
 
@@ -1275,6 +1296,13 @@ do_monitor_printer_state(
   if ((http = httpConnect(host, port, /*addrlist*/NULL, data->family, encryption, /*blocking*/true, /*msec*/30000, /*cancel*/NULL)) == NULL)
   {
     print_fatal_error(data, "Unable to connect to \"%s\" on port %d: %s", host, port, cupsGetErrorString());
+    return (0);
+  }
+
+  if (data->trace_file && !httpSetTraceFile(http, data->trace_file))
+  {
+    print_fatal_error(data, "Unable to open trace file \"%s\": %s", data->trace_file, strerror(errno));
+    httpClose(http);
     return (0);
   }
 
@@ -6654,6 +6682,7 @@ usage(FILE *out)
   cupsLangPuts(out, _("--help                         Show this help"));
   cupsLangPuts(out, _("--ippfile FILENAME             Produce IPP attribute file"));
   cupsLangPuts(out, _("--stop-after-include-error     Stop tests after a failed INCLUDE"));
+  cupsLangPuts(out, _("--trace FILENAME              Log unencrypted HTTP traffic to a file"));
   cupsLangPuts(out, _("--user-agent USER-AGENT        Set the HTTP User-Agent string"));
   cupsLangPuts(out, _("--version                      Show the program version"));
   cupsLangPuts(out, _("-4                             Connect using IPv4"));
