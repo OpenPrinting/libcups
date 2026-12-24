@@ -2529,8 +2529,13 @@ ippReadIO(void        *src,		// I - Data source
 void
 ippRestore(ipp_t *ipp)			// I - IPP message
 {
-  if (ipp && ipp->find > ipp->fstack)
-    ipp->find --;
+  if (ipp)
+  {
+    if (ipp->find > ipp->fstack)
+      ipp->find --;
+    else
+      ipp->find = NULL;
+  }
 }
 
 
