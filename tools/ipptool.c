@@ -2541,7 +2541,8 @@ do_tests(const char     *testfile,	// I - Test file to use
     return (false);
   }
 
-  ippFileRead(file, (ipp_ftoken_cb_t)token_cb, true);
+  if (!ippFileRead(file, (ipp_ftoken_cb_t)token_cb, true))
+    data->pass = false;
 
   ippFileDelete(file);
 

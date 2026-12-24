@@ -1764,7 +1764,7 @@ parse_value(ipp_file_t      *file,	// I  - IPP data file
 	  int	lower,			// Lower value
 		upper;			// Upper value
 
-          if (sscanf(value, "%d-%d", &lower, &upper) != 2)
+          if (sscanf(value, "%d-%d", &lower, &upper) != 2 || lower > upper)
           {
 	    report_error(file, "Bad rangeOfInteger value \"%s\" on line %d of '%s'.", value, file->linenum, file->filename);
 	    return (false);

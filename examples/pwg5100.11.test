@@ -36,13 +36,13 @@
     EXPECT ?job-cancel-after-supported OF-TYPE rangeOfInteger(1:MAX) IN-GROUP printer-attributes-tag COUNT 1
     EXPECT job-cancel-after-supported DEFINE-MATCH PRINTER_HAS_JOB_CANCEL_AFTER
 
-    EXPECT ?job-cancel-after-default OF-TYPE integer(1:MAX)|no-value IN-GROUP printer-attribute-tag COUNT 1
+    EXPECT ?job-cancel-after-default OF-TYPE integer(1:MAX)|no-value IN-GROUP printer-attributes-tag COUNT 1
     EXPECT job-cancel-after-default IF-DEFINED PRINTER_HAS_JOB_CANCEL_AFTER
 
     EXPECT ?job-password-supported OF-TYPE integer(0:255) IN-GROUP printer-attributes-tag COUNT 1
     EXPECT job-password-supported DEFINE-MATCH PRINTER_HAS_JOB_PASSWORD
 
-    EXPECT ?job-password-encryption-supported OF-TYPE keyword IN-GROUP printer-attribute-tag
+    EXPECT ?job-password-encryption-supported OF-TYPE keyword IN-GROUP printer-attributes-tag
     EXPECT job-password-encryption-supported IF-DEFINED PRINTER_HAS_JOB_PASSWORD
 
     EXPECT ?job-password-length-supported OF-TYPE rangeOfInteger(4:MAX) IN-GROUP printer-attributes-tag COUNT 1
