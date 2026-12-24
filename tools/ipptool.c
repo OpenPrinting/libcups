@@ -2650,7 +2650,10 @@ expect_matches(
       {
         for (i = 0; i < count; i ++)
 	{
-	  if (strlen(ippGetString(attr, i, NULL)) > (size_t)upper)
+	  size_t len = strlen(ippGetString(attr, i, NULL));
+					// Length of string value
+
+	  if (len > (size_t)upper || (lower > 0 && len < (size_t)lower))
 	    break;
 	}
 
@@ -2666,7 +2669,10 @@ expect_matches(
       {
         for (i = 0; i < count; i ++)
 	{
-	  if (strlen(ippGetString(attr, i, NULL)) > (size_t)upper)
+	  size_t len = strlen(ippGetString(attr, i, NULL));
+					// Length of string value
+
+	  if (len > (size_t)upper || (lower > 0 && len < (size_t)lower))
 	    break;
 	}
 
@@ -2693,7 +2699,10 @@ expect_matches(
 
 	    for (i = 0; i < count; i ++)
 	    {
-	      if (strlen(ippGetString(attr, i, NULL)) > (size_t)upper)
+	      size_t len = strlen(ippGetString(attr, i, NULL));
+					// Length of string value
+
+	      if (len > (size_t)upper || (lower > 0 && len < (size_t)lower))
 		break;
 	    }
 
@@ -2710,7 +2719,7 @@ expect_matches(
 
 	      ippGetOctetString(attr, i, &datalen);
 
-	      if (datalen > (size_t)upper)
+	      if (datalen > (size_t)upper || (lower > 0 && datalen < (size_t)lower))
 		break;
 	    }
 
