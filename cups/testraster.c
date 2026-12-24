@@ -20,6 +20,7 @@
 
 static int	do_ras_file(const char *filename);
 static int	do_raster_tests(cups_raster_mode_t mode);
+static int	do_sheet_back_tests(void);
 static void	print_changes(cups_page_header_t *header, cups_page_header_t *expected);
 
 
@@ -40,6 +41,7 @@ main(int  argc,				// I - Number of command-line args
     errors += do_raster_tests(CUPS_RASTER_WRITE_COMPRESSED);
     errors += do_raster_tests(CUPS_RASTER_WRITE_PWG);
     errors += do_raster_tests(CUPS_RASTER_WRITE_APPLE);
+    errors += do_sheet_back_tests();
   }
   else
   {
@@ -645,6 +647,85 @@ do_raster_tests(cups_raster_mode_t mode)// O - Write mode
 
   cupsRasterClose(r);
   fclose(fp);
+
+  return (errors);
+}
+
+
+//
+// 'do_sheet_back_tests()' - Check PWG Raster transforms (PWG 5102.4, Table 9).
+//
+
+static int				// O - Number of errors
+do_sheet_back_tests(void)
+{
+  size_t		i;		// Looping var
+  int			errors = 0;	// Number of errors
+  cups_media_t		media = { 0 };	// US Letter
+  cups_page_header_t	header;		// Raster page header
+  static const struct
+  {
+    const char	*sides;			// Sides value
+    const char	*sheet_back;		// Back side keyword or NULL for front
+    bool	valid;			// Should initialization succeed?
+    int		cross_feed;		// Expected cross-feed transform
+    int		feed;			// Expected feed transform
+  } tests[] =
+  {
+    { "one-sided",            NULL,            true,   1,  1 },
+    { "one-sided",            "normal",        true,   1,  1 },
+    { "two-sided-long-edge",  NULL,            true,   1,  1 },
+    { "two-sided-long-edge",  "normal",        true,   1,  1 },
+    { "two-sided-long-edge",  "flipped",       true,   1, -1 },
+    { "two-sided-long-edge",  "manual-tumble", true,   1,  1 },
+    { "two-sided-long-edge",  "rotated",       true,  -1, -1 },
+    { "two-sided-short-edge", NULL,            true,   1,  1 },
+    { "two-sided-short-edge", "normal",        true,   1,  1 },
+    { "two-sided-short-edge", "flipped",       true,  -1,  1 },
+    { "two-sided-short-edge", "manual-tumble", true,  -1, -1 },
+    { "two-sided-short-edge", "rotated",       true,   1,  1 },
+    { "two-sided-long-edge",  "unknown",       false,  0,  0 },
+    { "two-sided-short-edge", "unknown",       false,  0,  0 }
+  };
+
+
+  cupsCopyString(media.media, "na_letter_8.5x11in", sizeof(media.media));
+  media.width  = 21590;
+  media.length = 27940;
+
+  for (i = 0; i < (sizeof(tests) / sizeof(tests[0])); i ++)
+  {
+    bool	valid;			// Actual initialization result
+    int		cross_feed;		// Actual cross-feed transform
+    int		feed;			// Actual feed transform
+
+    testBegin("cupsRasterInitHeader(%s, %s)", tests[i].sides,
+              tests[i].sheet_back ? tests[i].sheet_back : "front");
+    valid = cupsRasterInitHeader(&header, &media, NULL, IPP_QUALITY_NORMAL, NULL,
+                                 IPP_ORIENT_PORTRAIT, tests[i].sides, "sgray_8",
+                                 300, 300, tests[i].sheet_back);
+    if (valid != tests[i].valid)
+    {
+      testEndMessage(false, "%s", valid ? "accepted unknown sheet back" : cupsRasterGetErrorString());
+      errors ++;
+      continue;
+    }
+    if (!valid)
+    {
+      testEnd(true);
+      continue;
+    }
+
+    cross_feed = (int)header.cupsInteger[CUPS_RASTER_PWG_CrossFeedTransform];
+    feed       = (int)header.cupsInteger[CUPS_RASTER_PWG_FeedTransform];
+    if (cross_feed != tests[i].cross_feed || feed != tests[i].feed)
+    {
+      testEndMessage(false, "got (%d,%d), expected (%d,%d)", cross_feed, feed, tests[i].cross_feed, tests[i].feed);
+      errors ++;
+    }
+    else
+      testEnd(true);
+  }
 
   return (errors);
 }
