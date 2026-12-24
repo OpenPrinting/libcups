@@ -253,6 +253,36 @@ static ipp_uchar_t bad_collection[] =	// Collection buffer (bad encoding)
 		  IPP_TAG_END		// end tag
 		};
 
+static ipp_uchar_t bad_1setof_kw_novalue[] =	// 1setOf keyword + no-value (invalid)
+{
+  0x02, 0x00,				// Version 2.0
+  0x00, 0x00,				// Status ok
+  0x00, 0x00, 0x00, 0x01,		// Request ID 1
+  IPP_TAG_OPERATION,
+  IPP_TAG_KEYWORD,
+  0x00, 0x0f, 'm', 'e', 'd', 'i', 'a', '-', 's', 'u', 'p', 'p', 'o', 'r', 't', 'e', 'd',
+  0x00, 0x04, 'n', 'o', 'n', 'e',
+  IPP_TAG_NOVALUE,
+  0x00, 0x00,
+  0x00, 0x00,
+  IPP_TAG_END
+};
+static ipp_uchar_t bad_1setof_textlang_novalue[] = // 1setOf textWithLanguage + no-value (invalid)
+{
+  0x02, 0x00,				// Version 2.0
+  0x00, 0x00,				// Status ok
+  0x00, 0x00, 0x00, 0x01,		// Request ID 1
+  IPP_TAG_OPERATION,
+  IPP_TAG_TEXTLANG,
+  0x00, 0x15, 'p', 'r', 'i', 'n', 't', 'e', 'r', '-', 's', 't', 'a', 't', 'e', '-', 'm', 'e', 's', 's', 'a', 'g', 'e',
+  0x00, 0x0b,
+  0x00, 0x02, 'e', 'n',
+  0x00, 0x05, 'R', 'e', 'a', 'd', 'y',
+  IPP_TAG_NOVALUE,
+  0x00, 0x00,
+  0x00, 0x00,
+  IPP_TAG_END
+};
 static ipp_uchar_t mixed[] =		// Mixed value buffer
 		{
 		  0x01, 0x01,		// IPP version
@@ -784,6 +814,47 @@ main(int  argc,				// I - Number of command-line arguments
 
     if (state != IPP_STATE_ERROR)
       testEndMessage(false, "read successful");
+    else
+      testEnd(true);
+
+    // Reject IPP_TAG_NOVALUE inside 1setOf string attributes...
+    testBegin("Reject 1setOf keyword + no-value");
+    request = ippNew();
+    data.rpos    = 0;
+    data.wused   = sizeof(bad_1setof_kw_novalue);
+    data.wsize   = sizeof(bad_1setof_kw_novalue);
+    data.wbuffer = bad_1setof_kw_novalue;
+    while ((state = ippReadIO(&data, (ipp_io_cb_t)read_cb, 1, NULL, request)) != IPP_STATE_DATA)
+    {
+      if (state == IPP_STATE_ERROR)
+        break;
+    }
+    ippDelete(request);
+    if (state != IPP_STATE_ERROR)
+    {
+      testEndMessage(false, "read returned %d instead of IPP_STATE_ERROR", (int)state);
+      status = 1;
+    }
+    else
+      testEnd(true);
+
+    testBegin("Reject 1setOf textWithLanguage + no-value");
+    request = ippNew();
+    data.rpos    = 0;
+    data.wused   = sizeof(bad_1setof_textlang_novalue);
+    data.wsize   = sizeof(bad_1setof_textlang_novalue);
+    data.wbuffer = bad_1setof_textlang_novalue;
+    while ((state = ippReadIO(&data, (ipp_io_cb_t)read_cb, 1, NULL, request)) != IPP_STATE_DATA)
+    {
+      if (state == IPP_STATE_ERROR)
+        break;
+    }
+    ippDelete(request);
+    if (state != IPP_STATE_ERROR)
+    {
+      testEndMessage(false, "read returned %d instead of IPP_STATE_ERROR", (int)state);
+      status = 1;
+    }
     else
       testEnd(true);
 
