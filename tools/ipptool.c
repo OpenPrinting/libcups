@@ -1994,7 +1994,9 @@ do_test(ipp_file_t     *f,		// I - IPP data file
 	if (expect->if_not_defined && check_vars(data->parent, expect->if_not_defined, /*need_all*/false))
 	  continue;
 
-	if ((found = ippFindAttribute(response, expect->name, IPP_TAG_ZERO)) != NULL && expect->in_group && expect->in_group != ippGetGroupTag(found))
+	// Find the first attribute in the right group.  Member attributes have no
+	// group of their own, so the parent attribute's group is checked below...
+	if ((found = ippFindAttribute(response, expect->name, IPP_TAG_ZERO)) != NULL && expect->in_group && !strchr(expect->name, '/') && expect->in_group != ippGetGroupTag(found))
 	{
 	  while ((found = ippFindNextAttribute(response, expect->name, IPP_TAG_ZERO)) != NULL)
 	    if (expect->in_group == ippGetGroupTag(found))
