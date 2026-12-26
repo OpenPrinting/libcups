@@ -360,6 +360,14 @@ Displays the specified message when the
 .B EXPECT
 condition matches.
 .TP 5
+\fBDISPLAY\-WARNING "\fIMESSAGE\fB"\fR
+Displays the specified message as a warning when the
+.B EXPECT
+condition matches.
+A side-effect of this predicate is that this
+.B EXPECT
+will never fail a test.
+.TP 5
 \fBIF\-DEFINED \fIVARIABLE-NAME\fR
 Makes the
 .B EXPECT
@@ -582,6 +590,11 @@ does not match.
 A side-effect of this predicate is that this
 .B STATUS
 will never fail a test.
+.TP 5
+\fBDISPLAY\-WARNING "\fIMESSAGE\fB"\fR
+Displays the specified message as a warning when the
+.B STATUS
+matches.
 .TP 5
 \fBIF\-DEFINED \fIVARIABLE-NAME\fR
 Makes the
