@@ -32,6 +32,8 @@ v3.0.6 - YYYY-MM-DD
 - Fixed `ipptool` string length checks for "OF-TYPE" expressions (Issue #269)
 - Fixed `ippeveprinter` crash when there was no DNS-SD service (Issue #270)
 - Fixed `httpConnectAgain` not resetting (de)compression state (Issue #274)
+- Fixed `ipptransform` leaving a readable copy of the printed documents in the
+  temporary directory.
 - Fixed embedded GitHub OAuth metadata.
 - Fixed UTF-8 safe truncation of values with `ippAdd/SetStringf[v]`.
 - Fixed `ipptool` to look before the ".gz" in a filename.
