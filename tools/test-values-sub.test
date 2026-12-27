@@ -1,0 +1,26 @@
+#
+# Sub-test script for tools/test-values.test.
+#
+# Copyright © 2026 by OpenPrinting.
+#
+# Licensed under Apache License v2.0.  See the file "LICENSE" for more
+# information.
+#
+
+{
+	NAME "Validate-Job with sides=$test-sides, resolution=$test-resolution"
+	OPERATION Validate-Job
+
+	GROUP operation-attributes-tag
+	ATTR charset attributes-charset utf-8
+	ATTR language attributes-natural-language en
+	ATTR uri printer-uri $uri
+	ATTR name requesting-user-name $user
+	ATTR mimeMediaType document-format application/pdf
+
+	GROUP job-attributes-tag
+	ATTR keyword sides $test-sides
+	ATTR resolution printer-resolution $test-resolution
+
+	STATUS successful-ok
+}

@@ -402,6 +402,18 @@ Additional requirements can be added as predicates - see the &quot;STATUS PREDIC
     <p style="margin-left: 2.5em; text-indent: -2.5em;"><strong>TEST-ID &quot;</strong><em>IDENTIFIER</em>&quot;<br>
 Specifies an identifier string for the current test.
 </p>
+    <p style="margin-left: 2.5em; text-indent: -2.5em;"><strong>TEST-SCRIPT &quot;</strong><em>FILENAME</em><strong>&quot;</strong><br>
+</p>
+    <p style="margin-left: 2.5em; text-indent: -2.5em;"><strong>TEST-SCRIPT &lt;</strong><em>FILENAME</em><strong>&gt;</strong><br>
+Runs the specified test file after the current test runs and passes (skipped and auto-passed tests do not run the script).
+When combined with one or more
+<strong>TEST-VALUES</strong>
+predicates, the test file is run once for each combination of collected attribute values in an isolated variable scope with the corresponding variables defined.
+Variables in <em>FILENAME</em> are expanded before opening the file.
+The first form resolves <em>FILENAME</em> in the current working directory or relative to the current test file, while the second form runs a file from the
+<strong>ipptool</strong>
+include directory.
+</p>
     <p style="margin-left: 2.5em; text-indent: -2.5em;"><strong>TRANSFER auto</strong><br>
 Specifies that this test will use &quot;Transfer-Encoding: chunked&quot; if it has an attached file or &quot;Content-Length:&quot; otherwise.
 </p>
@@ -529,6 +541,30 @@ attribute to have the same number of values as the specified parallel attribute.
     <p style="margin-left: 2.5em; text-indent: -2.5em;"><strong>SAVE-ALL-CONTENT </strong><em>FILESPEC</em><br>
 Saves all &quot;http:&quot; or &quot;https:&quot; URI values to the specified location.
 The filespec value is a filename or directory path and can contain the special strings &quot;%basename%&quot; to insert the base filename from the URI, &quot;%ext%&quot; to insert the extension from the URI, and &quot;%index%&quot; to insert the value number starting at 1.
+</p>
+    <p style="margin-left: 2.5em; text-indent: -2.5em;"><strong>TEST-VALUES </strong><em>VARIABLE-NAME</em><br>
+Collects all values of the matching
+<strong>EXPECT</strong>
+attribute and defines the named variable to each value in turn when running any
+<strong>TEST-SCRIPT</strong>
+directive(s) for the current test.
+When multiple
+<strong>EXPECT</strong>
+directives specify
+<strong>TEST-VALUES</strong>
+in the same test,
+<strong>ipptool</strong>
+runs the
+<strong>TEST-SCRIPT</strong>
+for every combination of values.
+If an evaluated optional attribute is absent or all
+<strong>TEST-VALUES</strong>
+predicates are skipped by
+<strong>IF-DEFINED</strong>
+or
+<strong>IF-NOT-DEFINED</strong>, no
+<strong>TEST-SCRIPT</strong>
+is run.
 </p>
     <p style="margin-left: 2.5em; text-indent: -2.5em;"><strong>WITH-ALL-CONTENT available</strong><br>
 </p>

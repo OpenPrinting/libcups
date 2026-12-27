@@ -312,7 +312,7 @@ ippFileGetVar(ipp_file_t *file,		// I - IPP data file
   else if ((value = cupsGetOption(name, file->num_vars, file->vars)) != NULL)
     return (value);
   else if (file->parent)
-    return (cupsGetOption(name, file->parent->num_vars, file->parent->vars));
+    return (ippFileGetVar(file->parent, name));
   else
     return (NULL);
 }
