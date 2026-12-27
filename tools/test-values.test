@@ -1,0 +1,55 @@
+#
+# Test TEST-VALUES predicate and TEST-SCRIPT directive in ipptool.
+#
+# Copyright © 2026 by OpenPrinting.
+#
+# Licensed under Apache License v2.0.  See the file "LICENSE" for more
+# information.
+#
+
+{
+	NAME "Query supported sides and resolutions for TEST-SCRIPT matrix"
+	OPERATION Get-Printer-Attributes
+
+	GROUP operation-attributes-tag
+	ATTR charset attributes-charset utf-8
+	ATTR language attributes-natural-language en
+	ATTR uri printer-uri $uri
+	ATTR keyword requested-attributes sides-supported,printer-resolution-supported
+
+	STATUS successful-ok
+	EXPECT sides-supported OF-TYPE keyword TEST-VALUES test-sides
+	EXPECT printer-resolution-supported OF-TYPE resolution TEST-VALUES test-resolution
+	TEST-SCRIPT "test-values-sub.test"
+}
+
+{
+	NAME "Verify optional missing TEST-VALUES attribute skips TEST-SCRIPT"
+	OPERATION Get-Printer-Attributes
+
+	GROUP operation-attributes-tag
+	ATTR charset attributes-charset utf-8
+	ATTR language attributes-natural-language en
+	ATTR uri printer-uri $uri
+	ATTR keyword requested-attributes printer-name
+
+	STATUS successful-ok
+	EXPECT ?no-such-supported OF-TYPE keyword TEST-VALUES test-missing
+	TEST-SCRIPT "test-values-sub.test"
+}
+
+{
+	NAME "Verify TEST-VALUES variables do not leak out of TEST-SCRIPT"
+	OPERATION Get-Printer-Attributes
+
+	GROUP operation-attributes-tag
+	ATTR charset attributes-charset utf-8
+	ATTR language attributes-natural-language en
+	ATTR uri printer-uri $uri
+	ATTR keyword requested-attributes printer-name
+
+	STATUS successful-ok
+	EXPECT printer-name OF-TYPE name
+	EXPECT !attributes-charset IF-DEFINED test-sides
+	EXPECT !attributes-charset IF-DEFINED test-resolution
+}

@@ -1979,6 +1979,61 @@ test_file(const char *color)		// I - Media color or `NULL` for default
   ippFileDelete(file);
   ippDelete(attrs);
 
+  // Test multi-level parent variable lookup...
+  {
+    ipp_file_t	*root,			// Root file
+		*mid,			// Middle child file
+		*leaf;			// Leaf child file
+    const char	*var;			// Variable value
+
+    root = ippFileNew(/*parent*/NULL, /*attr_cb*/NULL, /*error_cb*/NULL, /*cb_data*/NULL);
+    mid  = ippFileNew(root, /*attr_cb*/NULL, /*error_cb*/NULL, /*cb_data*/NULL);
+    leaf = ippFileNew(mid, /*attr_cb*/NULL, /*error_cb*/NULL, /*cb_data*/NULL);
+
+    ippFileSetVar(root, "root-only", "root-val");
+    ippFileSetVar(root, "shadowed", "from-root");
+    ippFileSetVar(mid, "mid-only", "mid-val");
+    ippFileSetVar(mid, "shadowed", "from-mid");
+    ippFileSetVar(leaf, "leaf-only", "leaf-val");
+
+    testBegin("ippFileGetVar(leaf, \"root-only\")");
+    if ((var = ippFileGetVar(leaf, "root-only")) != NULL && !strcmp(var, "root-val"))
+    {
+      testEndMessage(true, "'%s'", var);
+    }
+    else
+    {
+      testEndMessage(false, "got %s, expected 'root-val'", var ? var : "(null)");
+      status = 1;
+    }
+
+    testBegin("ippFileGetVar(leaf, \"shadowed\")");
+    if ((var = ippFileGetVar(leaf, "shadowed")) != NULL && !strcmp(var, "from-mid"))
+    {
+      testEndMessage(true, "'%s'", var);
+    }
+    else
+    {
+      testEndMessage(false, "got %s, expected 'from-mid'", var ? var : "(null)");
+      status = 1;
+    }
+
+    testBegin("ippFileGetVar(leaf, \"leaf-only\")");
+    if ((var = ippFileGetVar(leaf, "leaf-only")) != NULL && !strcmp(var, "leaf-val"))
+    {
+      testEndMessage(true, "'%s'", var);
+    }
+    else
+    {
+      testEndMessage(false, "got %s, expected 'leaf-val'", var ? var : "(null)");
+      status = 1;
+    }
+
+    ippFileDelete(leaf);
+    ippFileDelete(mid);
+    ippFileDelete(root);
+  }
+
   return (status);
 }
 

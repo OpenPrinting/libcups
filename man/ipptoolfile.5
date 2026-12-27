@@ -302,6 +302,18 @@ Additional requirements can be added as predicates - see the "STATUS PREDICATES"
 \fBTEST\-ID "\fIIDENTIFIER\fR"
 Specifies an identifier string for the current test.
 .TP 5
+\fBTEST\-SCRIPT "\fIFILENAME\fB"\fR
+.TP 5
+\fBTEST\-SCRIPT <\fIFILENAME\fB>\fR
+Runs the specified test file after the current test runs and passes (skipped and auto-passed tests do not run the script).
+When combined with one or more
+.B TEST\-VALUES
+predicates, the test file is run once for each combination of collected attribute values in an isolated variable scope with the corresponding variables defined.
+Variables in \fIFILENAME\fR are expanded before opening the file.
+The first form resolves \fIFILENAME\fR in the current working directory or relative to the current test file, while the second form runs a file from the
+.B ipptool
+include directory.
+.TP 5
 \fBTRANSFER auto\fR
 Specifies that this test will use "Transfer-Encoding: chunked" if it has an attached file or "Content-Length:" otherwise.
 .TP 5
@@ -419,6 +431,31 @@ attribute to have the same number of values as the specified parallel attribute.
 \fBSAVE\-ALL\-CONTENT \fIFILESPEC\fR
 Saves all "http:" or "https:" URI values to the specified location.
 The filespec value is a filename or directory path and can contain the special strings "%basename%" to insert the base filename from the URI, "%ext%" to insert the extension from the URI, and "%index%" to insert the value number starting at 1.
+.TP 5
+\fBTEST\-VALUES \fIVARIABLE-NAME\fR
+Collects all values of the matching
+.B EXPECT
+attribute and defines the named variable to each value in turn when running any
+.B TEST\-SCRIPT
+directive(s) for the current test.
+When multiple
+.B EXPECT
+directives specify
+.B TEST\-VALUES
+in the same test,
+.B ipptool
+runs the
+.B TEST\-SCRIPT
+for every combination of values.
+If an evaluated optional attribute is absent or all
+.B TEST\-VALUES
+predicates are skipped by
+.B IF\-DEFINED
+or
+.B IF\-NOT\-DEFINED
+, no
+.B TEST\-SCRIPT
+is run.
 .TP 5
 \fBWITH\-ALL\-CONTENT available\fR
 .TP 5

@@ -93,7 +93,10 @@ typedef struct ipptool_expect_s		// Expected attribute info
 		*define_match,		// Variable to define on match
 		*define_no_match,	// Variable to define on no-match
 		*define_value,		// Variable to define with value
-		*display_match;		// Message to display on a match
+		*display_match,		// Message to display on a match
+		*test_values;		// Variable to define with each value for TEST-SCRIPT
+  cups_array_t	*values;		// Collected values for TEST-VALUES
+  bool		test_values_active;	// Was this TEST-VALUES EXPECT evaluated?
   ipptool_content_t with_content;	// WITH-*-CONTENT value
   cups_array_t	*with_mime_types;	// WITH-*-MIME-TYPES value(s)
   char		*save_filespec;		// SAVE-*-CONTENT filespec
@@ -206,6 +209,7 @@ typedef struct ipptool_test_s		// Test Data
   ipptool_expect_t monitor_expects[MAX_MONITOR];
 					// MONITOR-PRINTER-STATE EXPECTs
   ipptool_generate_t *generate_params;	// GENERATE-FILE parameters
+  cups_array_t	*test_scripts;		// TEST-SCRIPT filenames
   char		buffer[1024*1024];	// Output buffer
 } ipptool_test_t;
 
@@ -238,6 +242,7 @@ static void	free_data(ipptool_test_t *data);
 static http_status_t generate_file(http_t *http, ipptool_generate_t *params);
 static char	*get_filename(const char *testfile, char *dst, const char *src, size_t dstsize);
 static const char *get_string(ipp_attribute_t *attr, size_t element, int flags, char *buffer, size_t bufsize);
+static const char *get_value_string(ipp_attribute_t *attr, size_t element, char *buffer, size_t bufsize);
 static char	*iso_date(const ipp_uchar_t *date);
 static bool	parse_generate_file(ipp_file_t *f, ipptool_test_t *data);
 static bool	parse_monitor_printer_state(ipp_file_t *f, ipptool_test_t *data);
@@ -255,6 +260,7 @@ static ipp_attribute_t *print_line(ipptool_test_t *data, ipp_t *ipp, ipp_attribu
 static void	print_xml_header(ipptool_test_t *data);
 static void	print_xml_string(cups_file_t *outfile, const char *element, const char *s);
 static void	print_xml_trailer(ipptool_test_t *data, int success, const char *message);
+static bool	run_test_scripts(ipp_file_t *f, ipptool_test_t *data);
 static void	set_client_certificate(ipptool_test_t *data);
 #ifndef _WIN32
 static void	sigterm_handler(int sig);
@@ -950,6 +956,8 @@ clear_data(ipptool_test_t *data)	// I - Test data
     free(expect->define_no_match);
     free(expect->define_value);
     free(expect->display_match);
+    free(expect->test_values);
+    cupsArrayDelete(expect->values);
     cupsArrayDelete(expect->with_mime_types);
     free(expect->save_filespec);
   }
@@ -985,6 +993,9 @@ clear_data(ipptool_test_t *data)	// I - Test data
 
   free(data->generate_params);
   data->generate_params = NULL;
+
+  cupsArrayDelete(data->test_scripts);
+  data->test_scripts = NULL;
 }
 
 
@@ -1479,7 +1490,9 @@ do_test(ipp_file_t     *f,		// I - IPP data file
 
 {
   size_t        i;			// Looping var
-  bool		status_ok;		// Did we get a matching status?
+  bool		status_ok,		// Did we get a matching status?
+		run_scripts = false,	// Run TEST-SCRIPT sub-tests?
+		ret;			// Return value
   int		repeat_count = 0;	// Repeat count
   bool		repeat_test;		// Repeat the test?
   ipptool_expect_t *expect;		// Current expected attribute
@@ -1988,11 +2001,18 @@ do_test(ipp_file_t     *f,		// I - IPP data file
 			exp_pass;	// Did this expect pass?
 	ipp_attribute_t	*group_found;	// Found parent attribute for group tests
 
+	cupsArrayDelete(expect->values);
+	expect->values             = NULL;
+	expect->test_values_active = false;
+
 	if (expect->if_defined && !check_vars(data->parent, expect->if_defined, /*need_all*/true))
 	  continue;
 
 	if (expect->if_not_defined && check_vars(data->parent, expect->if_not_defined, /*need_all*/false))
 	  continue;
+
+	if (expect->test_values)
+	  expect->test_values_active = true;
 
 	if ((found = ippFindAttribute(response, expect->name, IPP_TAG_ZERO)) != NULL && expect->in_group && expect->in_group != ippGetGroupTag(found))
 	{
@@ -2257,6 +2277,19 @@ do_test(ipp_file_t     *f,		// I - IPP data file
 	    ippFileSetVar(data->parent, expect->define_value, data->buffer);
 	  }
 
+	  if (found && expect->test_values)
+	  {
+	    size_t	j,		// Looping var
+			count = ippGetCount(found);
+					// Number of values
+
+	    if (!expect->values)
+	      expect->values = cupsArrayNew(NULL, NULL, NULL, 0, _cupsArrayStrdup, _cupsArrayFree);
+
+	    for (j = 0; j < count; j ++)
+	      cupsArrayAdd(expect->values, (void *)get_value_string(found, j, data->buffer, sizeof(data->buffer)));
+	  }
+
 	  if (found && expect->repeat_match && repeat_count < expect->repeat_limit)
 	    repeat_test = 1;
 
@@ -2494,6 +2527,8 @@ do_test(ipp_file_t     *f,		// I - IPP data file
     }
   }
 
+  run_scripts = data->prev_pass && data->test_scripts != NULL;
+
   skip_error:
 
   if (data->monitor_thread != CUPS_THREAD_INVALID)
@@ -2508,9 +2543,19 @@ do_test(ipp_file_t     *f,		// I - IPP data file
   ippDelete(response);
   response = NULL;
 
+  ret = data->ignore_errors || data->prev_pass;
+
+  if (run_scripts && !Cancel)
+  {
+    if (!run_test_scripts(f, data))
+      ret = false;
+    else
+      ret = data->ignore_errors || data->prev_pass;
+  }
+
   clear_data(data);
 
-  return (data->ignore_errors || data->prev_pass);
+  return (ret);
 }
 
 
@@ -2532,16 +2577,25 @@ do_tests(const char     *testfile,	// I - Test file to use
   if ((file = ippFileNew(data->parent, NULL, (ipp_ferror_cb_t)error_cb, data)) == NULL)
   {
     print_fatal_error(data, "Unable to create test file parser: %s", cupsGetErrorString());
+    httpClose(data->http);
+    data->http = NULL;
     return (false);
   }
 
   if (!ippFileOpen(file, testfile, "r"))
   {
     print_fatal_error(data, "Unable to open '%s': %s", testfile, cupsGetErrorString());
+    ippFileDelete(file);
+    httpClose(data->http);
+    data->http = NULL;
     return (false);
   }
 
-  ippFileRead(file, (ipp_ftoken_cb_t)token_cb, true);
+  if (!ippFileRead(file, (ipp_ftoken_cb_t)token_cb, true))
+    data->pass = false;
+
+  ippDelete(ippFileGetAttributes(file));
+  ippFileSetAttributes(file, NULL);
 
   ippFileDelete(file);
 
@@ -2984,6 +3038,119 @@ get_string(ipp_attribute_t *attr,	// I - IPP attribute
   {
     return (value);
   }
+}
+
+
+//
+// 'get_value_string()' - Format a single IPP attribute value as a string.
+//
+
+static const char *			// O - Formatted value string
+get_value_string(
+    ipp_attribute_t *attr,		// I - IPP attribute
+    size_t          element,		// I - Element index
+    char            *buffer,		// I - String buffer
+    size_t          bufsize)		// I - Size of string buffer
+{
+  switch (ippGetValueTag(attr))
+  {
+    case IPP_TAG_ENUM :
+    case IPP_TAG_INTEGER :
+	snprintf(buffer, bufsize, "%d", ippGetInteger(attr, element));
+	break;
+
+    case IPP_TAG_BOOLEAN :
+	cupsCopyString(buffer, ippGetBoolean(attr, element) ? "true" : "false", bufsize);
+	break;
+
+    case IPP_TAG_DATE :
+	cupsCopyString(buffer, iso_date(ippGetDate(attr, element)), bufsize);
+	break;
+
+    case IPP_TAG_RESOLUTION :
+	{
+	  int		xres,		// Horizontal resolution
+			yres;		// Vertical resolution
+	  ipp_res_t	units;		// Resolution units
+
+	  xres = ippGetResolution(attr, element, &yres, &units);
+
+	  if (xres == yres)
+	    snprintf(buffer, bufsize, "%d%s", xres, units == IPP_RES_PER_INCH ? "dpi" : units == IPP_RES_PER_CM ? "dpcm" : "other");
+	  else
+	    snprintf(buffer, bufsize, "%dx%d%s", xres, yres, units == IPP_RES_PER_INCH ? "dpi" : units == IPP_RES_PER_CM ? "dpcm" : "other");
+	}
+	break;
+
+    case IPP_TAG_RANGE :
+	{
+	  int		lower,		// Lower value
+			upper;		// Upper value
+
+	  lower = ippGetRange(attr, element, &upper);
+	  snprintf(buffer, bufsize, "%d-%d", lower, upper);
+	}
+	break;
+
+    case IPP_TAG_STRING :
+	{
+	  size_t	datalen;	// Length of octetString
+	  unsigned char	*octets;	// Pointer to octetString data
+
+	  if ((octets = (unsigned char *)ippGetOctetString(attr, element, &datalen)) != NULL)
+	    copy_hex_string(buffer, octets, (int)datalen, bufsize);
+	  else
+	    buffer[0] = '\0';
+	}
+	break;
+
+    case IPP_TAG_CHARSET :
+    case IPP_TAG_KEYWORD :
+    case IPP_TAG_LANGUAGE :
+    case IPP_TAG_MIMETYPE :
+    case IPP_TAG_NAME :
+    case IPP_TAG_NAMELANG :
+    case IPP_TAG_TEXT :
+    case IPP_TAG_TEXTLANG :
+    case IPP_TAG_URI :
+    case IPP_TAG_URISCHEME :
+	{
+	  const char *str = ippGetString(attr, element, NULL);
+					// String value
+
+	  cupsCopyString(buffer, str ? str : "", bufsize);
+	}
+	break;
+
+    case IPP_TAG_BEGIN_COLLECTION :
+	if (ippGetCount(attr) == 1)
+	{
+	  ippAttributeString(attr, buffer, bufsize);
+	}
+	else
+	{
+	  ipp_t		*tmp;		// Temporary IPP message
+	  ipp_attribute_t *tmpattr;	// Single-value collection attribute
+
+	  if ((tmp = ippNew()) != NULL)
+	  {
+	    tmpattr = ippAddCollection(tmp, IPP_TAG_ZERO, ippGetName(attr), ippGetCollection(attr, element));
+	    ippAttributeString(tmpattr, buffer, bufsize);
+	    ippDelete(tmp);
+	  }
+	  else
+	  {
+	    buffer[0] = '\0';
+	  }
+	}
+	break;
+
+    default :
+	ippAttributeString(attr, buffer, bufsize);
+	break;
+  }
+
+  return (buffer);
 }
 
 
@@ -5178,6 +5345,242 @@ print_xml_trailer(
 
 
 //
+// 'run_test_scripts()' - Run TEST-SCRIPT sub-tests for all TEST-VALUES combinations.
+//
+
+static bool				// O - `true` to continue, `false` to stop
+run_test_scripts(
+    ipp_file_t     *f,			// I - Current IPP data file
+    ipptool_test_t *data)		// I - Test data
+{
+  size_t		i,		// Looping var
+			num_dims = 0;	// Number of active TEST-VALUES dimensions
+  bool			has_test_values = false,
+					// Did this test have any TEST-VALUES?
+			stop_scripts = false;
+					// Stop running further scripts?
+  ipptool_expect_t	*dims[MAX_EXPECT];
+					// Active TEST-VALUES expectations
+  size_t		counts[MAX_EXPECT],
+					// Number of values per dimension
+			indices[MAX_EXPECT];
+					// Current value index per dimension
+  ipptool_test_t	*sub_data;	// Sub-test data
+  char			last_script[1024] = "";
+					// Last script filename executed
+
+
+  // Collect active TEST-VALUES dimensions...
+  for (i = 0; i < data->num_expects; i ++)
+  {
+    if (data->expects[i].test_values)
+    {
+      has_test_values = true;
+
+      if (data->expects[i].test_values_active)
+      {
+	size_t count = cupsArrayGetCount(data->expects[i].values);
+					// Number of collected values
+
+	if (count == 0)
+	  return (true);		// Empty dimension -> nothing to run
+
+	dims[num_dims]    = data->expects + i;
+	counts[num_dims]  = count;
+	indices[num_dims] = 0;
+	num_dims ++;
+      }
+    }
+  }
+
+  // If TEST-VALUES were declared but none were active (e.g., all skipped by
+  // IF-DEFINED/IF-NOT-DEFINED), do not run TEST-SCRIPT...
+  if (has_test_values && num_dims == 0)
+    return (true);
+
+  // Allocate sub-test state on the heap to avoid large stack frames...
+  if ((sub_data = calloc(1, sizeof(ipptool_test_t))) == NULL)
+  {
+    print_fatal_error(data, "Out of memory.");
+    data->pass = data->prev_pass = false;
+    return (false);
+  }
+
+  sub_data->errors = cupsArrayNew(NULL, NULL, NULL, 0, _cupsArrayStrdup, _cupsArrayFree);
+  if (!sub_data->errors)
+  {
+    free(sub_data);
+    print_fatal_error(data, "Out of memory.");
+    data->pass = data->prev_pass = false;
+    return (false);
+  }
+
+  // Copy immutable global options...
+  sub_data->encryption       = data->encryption;
+  sub_data->family           = data->family;
+  sub_data->output           = data->output;
+  sub_data->repeat_on_busy   = data->repeat_on_busy;
+  sub_data->timeout          = data->timeout;
+  sub_data->validate_headers = data->validate_headers;
+  sub_data->verbosity        = data->verbosity;
+  sub_data->bearer_token     = data->bearer_token;
+  sub_data->client_name      = data->client_name;
+  sub_data->user_agent       = data->user_agent;
+  sub_data->outfile          = data->outfile;
+  sub_data->xml_header       = data->xml_header;
+  sub_data->request_id       = data->request_id;
+  sub_data->monitor_thread   = CUPS_THREAD_INVALID;
+
+  // Iterate over all combinations of TEST-VALUES (or once if none)...
+  for (;;)
+  {
+    ipp_file_t	*combo_parent;		// Variable scope holding TEST-VALUES for this combination
+    const char	*script;		// Current TEST-SCRIPT template
+
+    if (Cancel)
+      break;
+
+    // Create a combination scope inheriting from the current file...
+    if ((combo_parent = ippFileNew(f, /*attr_cb*/NULL, (ipp_ferror_cb_t)error_cb, sub_data)) == NULL)
+    {
+      print_fatal_error(data, "Unable to create sub-test variable scope: %s", cupsGetErrorString());
+      data->pass = data->prev_pass = false;
+      stop_scripts = true;
+      break;
+    }
+
+    for (i = 0; i < num_dims; i ++)
+    {
+      const char *val = (const char *)cupsArrayGetElement(dims[i]->values, indices[i]);
+					// Value for this dimension
+
+      if (getenv("IPPTOOL_DEBUG"))
+	fprintf(stderr, "ipptool: %s=%s\n", dims[i]->test_values, val);
+
+      ippFileSetVar(combo_parent, dims[i]->test_values, val);
+    }
+
+    // Run each TEST-SCRIPT for this combination in its own isolated scope...
+    for (script = (const char *)cupsArrayGetFirst(data->test_scripts); script && !Cancel; script = (const char *)cupsArrayGetNext(data->test_scripts))
+    {
+      ipp_file_t *script_parent;	// Isolated variable scope for this script run
+      char	expanded[1024],		// Variable-expanded script name
+		filename[1024];		// Mapped script filename
+      bool	sub_pass;		// Did sub-script pass?
+
+      ippFileExpandVars(combo_parent, expanded, script, sizeof(expanded));
+      if (!expanded[0])
+      {
+	print_fatal_error(data, "Missing TEST-SCRIPT filename for '%s'.", script);
+	data->pass = data->prev_pass = false;
+	stop_scripts = true;
+	break;
+      }
+
+      get_filename(ippFileGetFilename(f), filename, expanded, sizeof(filename));
+
+      if ((script_parent = ippFileNew(combo_parent, /*attr_cb*/NULL, (ipp_ferror_cb_t)error_cb, sub_data)) == NULL)
+      {
+	print_fatal_error(data, "Unable to create sub-test variable scope: %s", cupsGetErrorString());
+	data->pass = data->prev_pass = false;
+	stop_scripts = true;
+	break;
+      }
+
+      if (strcmp(filename, last_script))
+      {
+	sub_data->show_header = true;
+	cupsCopyString(last_script, filename, sizeof(last_script));
+      }
+
+      // Reset per-script defaults so top-level directives in one script do not
+      // leak into subsequent scripts or iterations...
+      sub_data->parent                   = script_parent;
+      sub_data->stop_after_include_error = data->stop_after_include_error;
+      sub_data->def_ignore_errors        = data->def_ignore_errors;
+      sub_data->def_transfer             = data->def_transfer;
+      sub_data->def_version              = data->def_version;
+      sub_data->xml_header               = data->xml_header;
+      sub_data->request_id               = data->request_id;
+      cupsCopyString(sub_data->file_id, data->file_id, sizeof(sub_data->file_id));
+
+      sub_data->test_count = 0;
+      sub_data->pass_count = 0;
+      sub_data->fail_count = 0;
+      sub_data->skip_count = 0;
+      sub_data->http       = NULL;
+      sub_data->pass       = true;
+      sub_data->prev_pass  = true;
+
+      sub_pass = do_tests(filename, sub_data);
+
+      if (sub_data->http)
+      {
+	httpClose(sub_data->http);
+	sub_data->http = NULL;
+      }
+
+      clear_data(sub_data);
+      ippFileDelete(script_parent);
+      sub_data->parent = NULL;
+
+      data->test_count += sub_data->test_count;
+      data->pass_count += sub_data->pass_count;
+      data->fail_count += sub_data->fail_count;
+      data->skip_count += sub_data->skip_count;
+      data->xml_header  = sub_data->xml_header;
+      data->request_id  = sub_data->request_id;
+
+      if (data->output == IPPTOOL_OUTPUT_PLIST && !data->xml_header)
+      {
+	// Fatal error already closed the plist document; stop immediately...
+	data->pass = data->prev_pass = false;
+	stop_scripts = true;
+	break;
+      }
+
+      if (!sub_pass)
+      {
+	data->pass = data->prev_pass = false;
+
+	if (data->stop_after_include_error || !data->ignore_errors)
+	{
+	  stop_scripts = true;
+	  break;
+	}
+      }
+    }
+
+    ippFileDelete(combo_parent);
+
+    if (stop_scripts || Cancel)
+      break;
+
+    // Advance to the next combination in the test matrix...
+    for (i = num_dims; i > 0; i --)
+    {
+      indices[i - 1] ++;
+      if (indices[i - 1] < counts[i - 1])
+	break;
+      indices[i - 1] = 0;
+    }
+
+    if (i == 0)
+      break;
+  }
+
+  // Clean up and force parent test file header to be shown again...
+  clear_data(sub_data);
+  cupsArrayDelete(sub_data->errors);
+  free(sub_data);
+
+  data->show_header = true;
+
+  return (!stop_scripts);
+}
+
+
+//
 // 'set_client_certificate()' - Set the client certificate and private key.
 //
 
@@ -5288,6 +5691,7 @@ token_cb(ipp_file_t     *f,		// I - IPP file data
 	_cups_strcasecmp(token, "SAME-COUNT-AS") &&
 	_cups_strcasecmp(token, "SAVE-ALL-CONTENT") &&
 	_cups_strcasecmp(token, "SAVE-CONTENT") &&
+	_cups_strcasecmp(token, "TEST-VALUES") &&
 	_cups_strcasecmp(token, "WITH-ALL-CONTENT") &&
 	_cups_strcasecmp(token, "WITH-ALL-MIME-TYPES") &&
 	_cups_strcasecmp(token, "WITH-ALL-VALUES") &&
@@ -5545,6 +5949,23 @@ token_cb(ipp_file_t     *f,		// I - IPP file data
       else
       {
 	print_fatal_error(data, "Missing TEST-ID value on line %d of '%s'.", ippFileGetLineNumber(f), ippFileGetFilename(f));
+	return (false);
+      }
+    }
+    else if (!_cups_strcasecmp(token, "TEST-SCRIPT"))
+    {
+      // TEST-SCRIPT "filename"
+      // TEST-SCRIPT <filename>
+      if (ippFileReadToken(f, temp, sizeof(temp)) && temp[0] && strcmp(temp, "}"))
+      {
+	if (!data->test_scripts)
+	  data->test_scripts = cupsArrayNew(NULL, NULL, NULL, 0, _cupsArrayStrdup, _cupsArrayFree);
+
+	cupsArrayAdd(data->test_scripts, temp);
+      }
+      else
+      {
+	print_fatal_error(data, "Missing TEST-SCRIPT filename on line %d of '%s'.", ippFileGetLineNumber(f), ippFileGetFilename(f));
 	return (false);
       }
     }
@@ -6024,6 +6445,25 @@ token_cb(ipp_file_t     *f,		// I - IPP file data
       else
       {
 	print_fatal_error(data, "%s without a preceding EXPECT on line %d of '%s'.", token, ippFileGetLineNumber(f), ippFileGetFilename(f));
+	return (false);
+      }
+    }
+    else if (!_cups_strcasecmp(token, "TEST-VALUES"))
+    {
+      if (!ippFileReadToken(f, temp, sizeof(temp)) || !temp[0] || !strcmp(temp, "}"))
+      {
+	print_fatal_error(data, "Missing TEST-VALUES variable on line %d of '%s'.", ippFileGetLineNumber(f), ippFileGetFilename(f));
+	return (false);
+      }
+
+      if (data->last_expect)
+      {
+	free(data->last_expect->test_values);
+	data->last_expect->test_values = strdup(temp);
+      }
+      else
+      {
+	print_fatal_error(data, "TEST-VALUES without a preceding EXPECT on line %d of '%s'.", ippFileGetLineNumber(f), ippFileGetFilename(f));
 	return (false);
       }
     }
