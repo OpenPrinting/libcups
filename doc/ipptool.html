@@ -115,6 +115,9 @@ blockquote {
 ] [
 <strong>--stop-after-include-error</strong>
 ] [
+<strong>--test</strong>
+<em>NUMBERS</em>
+] [
 <strong>--user-agent</strong>
 <em>USER-AGENT</em>
 ] [
@@ -218,6 +221,13 @@ Tells
 to stop if an error occurs in an included file. Normally
 <strong>ipptool</strong>
 will continue with subsequent tests after the INCLUDE directive.
+</p>
+    <p style="margin-left: 2.5em; text-indent: -2.5em;"><strong>--test </strong><em>NUMBERS</em><br>
+Only runs the listed tests.
+Tests are numbered in the order they run, starting at 1 for each test file, and the number is shown before each test name.
+<em>NUMBERS</em> is a comma-separated list of numbers and ranges, for example &quot;5,12-14&quot; or &quot;20-&quot;.
+Earlier tests that set variables with DEFINE-MATCH, DEFINE-NO-MATCH, or DEFINE-VALUE still run so that later tests see the same values.
+Tests that work on the same job, for example Create-Job, Send-Document, and Cancel-Job tests, should be listed together.
 </p>
     <p style="margin-left: 2.5em; text-indent: -2.5em;"><strong>--user-agent </strong><em>USER-AGENT</em><br>
 Specifies the HTTP User-Agent string to use.
@@ -425,6 +435,11 @@ program is unique to CUPS and conforms to the Internet Printing Protocol up to v
     <pre>
     ipptool -d recipient=mailto:user@example.com \
         ipp://localhost/printers/myprinter create-printer-subscription.test
+</pre>
+    <p>Run only tests 5 and 12 through 14 of the IPP/1.1 tests:
+</p>
+    <pre>
+    ipptool -t --test 5,12-14 ipp://localhost/printers/myprinter ipp-1.1.test
 </pre>
     <h2 id="ipptool-1.see-also">See Also</h2>
 <a href="client.conf.html"><p><strong>client.conf</strong>(5),</a>

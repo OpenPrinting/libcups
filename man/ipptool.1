@@ -26,6 +26,9 @@ ipptool \- perform internet printing protocol requests
 ] [
 .B \-\-stop\-after\-include\-error
 ] [
+.B \-\-test
+.I NUMBERS
+] [
 .B \-\-user\-agent
 .I USER-AGENT
 ] [
@@ -125,6 +128,13 @@ Tells
 to stop if an error occurs in an included file. Normally
 .B ipptool
 will continue with subsequent tests after the INCLUDE directive.
+.TP 5
+\fB\-\-test \fINUMBERS\fR
+Only runs the listed tests.
+Tests are numbered in the order they run, starting at 1 for each test file, and the number is shown before each test name.
+\fINUMBERS\fR is a comma-separated list of numbers and ranges, for example "5,12\-14" or "20\-".
+Earlier tests that set variables with DEFINE\-MATCH, DEFINE\-NO\-MATCH, or DEFINE\-VALUE still run so that later tests see the same values.
+Tests that work on the same job, for example Create\-Job, Send\-Document, and Cancel\-Job tests, should be listed together.
 .TP 5
 \fB\-\-user\-agent \fIUSER-AGENT\fR
 Specifies the HTTP User-Agent string to use.
@@ -323,6 +333,12 @@ Send email notifications to "user@example.com" when "myprinter" changes:
 
     ipptool \-d recipient=mailto:user@example.com \\
         ipp://localhost/printers/myprinter create\-printer\-subscription.test
+.fi
+.LP
+Run only tests 5 and 12 through 14 of the IPP/1.1 tests:
+.nf
+
+    ipptool \-t \-\-test 5,12\-14 ipp://localhost/printers/myprinter ipp\-1.1.test
 .fi
 .SH SEE ALSO
 .BR client.conf (5),
