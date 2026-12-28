@@ -6460,6 +6460,10 @@ token_cb(ipp_file_t     *f,		// I - IPP file data
         bool		inc_pass;	// Include file passed?
         char		filename[1024];	// Mapped filename
 
+        // Don't include the file if the variable is not defined...
+        if (!ippFileGetVar(f, name))
+          return (true);
+
         memcpy(&inc_data, data, sizeof(inc_data));
         inc_data.monitor_thread = CUPS_THREAD_INVALID;
         inc_data.test_count     = 0;
@@ -6502,6 +6506,10 @@ token_cb(ipp_file_t     *f,		// I - IPP file data
         ipptool_test_t	inc_data;	// Data for included file
         bool		inc_pass;	// Include file passed?
         char		filename[1024];	// Mapped filename
+
+        // Don't include the file if the variable is defined...
+        if (ippFileGetVar(f, name))
+          return (true);
 
         memcpy(&inc_data, data, sizeof(inc_data));
         inc_data.monitor_thread = CUPS_THREAD_INVALID;
