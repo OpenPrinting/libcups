@@ -289,7 +289,14 @@ cupsRasterInitHeader(
 
   DEBUG_printf("cupsRasterInitHeader(h=%p, media=%p(%dx%d), optimize=\"%s\", quality=%d, intent=\"%s\", orientation=%d, sides=\"%s\", type=\"%s\", xdpi=%d, ydpi=%d, sheet_back=\"%s\")", (void *)h, (void *)media, media ? media->width : 0, media ? media->length : 0, optimize, quality, intent, orientation, sides, type, xdpi, ydpi, sheet_back);
 
-  if (!h || !media || !type || xdpi <= 0 || ydpi <= 0)
+  if (!h || !media || !type || xdpi <= 0 || ydpi <= 0 ||
+      media->width <= 0 || media->length <= 0 ||
+      media->left < 0 || media->right < 0 ||
+      media->top < 0 || media->bottom < 0 ||
+      media->left > media->width ||
+      media->right > media->width - media->left ||
+      media->bottom > media->length ||
+      media->top > media->length - media->bottom)
   {
     _cupsRasterAddError("%s", strerror(EINVAL));
     DEBUG_puts("1cupsRasterInitHeader: Returning false.");
@@ -338,23 +345,31 @@ cupsRasterInitHeader(
 
   h->cupsInteger[CUPS_RASTER_PWG_PrintQuality] = (unsigned)quality;
 
-  h->PageSize[0] = (unsigned)(72 * media->width / 2540);
-  h->PageSize[1] = (unsigned)(72 * media->length / 2540);
+  h->PageSize[0] = (unsigned)(72LL * media->width / 2540);
+  h->PageSize[1] = (unsigned)(72LL * media->length / 2540);
 
   // This never gets written but is needed for some applications
   h->cupsPageSize[0] = 72.0f * (float)media->width / 2540.0f;
   h->cupsPageSize[1] = 72.0f * (float)media->length / 2540.0f;
 
-  h->ImagingBoundingBox[0] = (unsigned)(72 * media->left / 2540);
-  h->ImagingBoundingBox[1] = (unsigned)(72 * media->bottom / 2540);
-  h->ImagingBoundingBox[2] = (unsigned)(72 * (media->width - media->right) / 2540);
-  h->ImagingBoundingBox[3] = (unsigned)(72 * (media->length - media->top) / 2540);
+  h->ImagingBoundingBox[0] = (unsigned)(72LL * media->left / 2540);
+  h->ImagingBoundingBox[1] = (unsigned)(72LL * media->bottom / 2540);
+  h->ImagingBoundingBox[2] = (unsigned)(72LL * (media->width - media->right) / 2540);
+  h->ImagingBoundingBox[3] = (unsigned)(72LL * (media->length - media->top) / 2540);
 
   h->HWResolution[0] = (unsigned)xdpi;
   h->HWResolution[1] = (unsigned)ydpi;
 
-  h->cupsWidth  = (unsigned)(media->width * xdpi / 2540);
-  h->cupsHeight = (unsigned)(media->length * ydpi / 2540);
+  if ((long long)media->width * xdpi / 2540 > _CUPS_MAX_WIDTH ||
+      (long long)media->length * ydpi / 2540 > _CUPS_MAX_HEIGHT)
+  {
+    _cupsRasterAddError("Raster dimensions too large.");
+    DEBUG_puts("1cupsRasterInitHeader: Returning false.");
+    return (false);
+  }
+
+  h->cupsWidth  = (unsigned)((long long)media->width * xdpi / 2540);
+  h->cupsHeight = (unsigned)((long long)media->length * ydpi / 2540);
 
   if (h->cupsWidth > _CUPS_MAX_WIDTH || h->cupsHeight > _CUPS_MAX_HEIGHT)
   {
@@ -363,10 +378,10 @@ cupsRasterInitHeader(
     return (false);
   }
 
-  h->cupsInteger[CUPS_RASTER_PWG_ImageBoxBottom] = (unsigned)(ydpi * (media->length - media->bottom) / 2540);
-  h->cupsInteger[CUPS_RASTER_PWG_ImageBoxLeft]   = (unsigned)(xdpi * media->left / 2540);
-  h->cupsInteger[CUPS_RASTER_PWG_ImageBoxRight]  = (unsigned)(xdpi * (media->width - media->right) / 2540 - 1);
-  h->cupsInteger[CUPS_RASTER_PWG_ImageBoxTop]    = (unsigned)(ydpi * media->top / 2540 - 1);
+  h->cupsInteger[CUPS_RASTER_PWG_ImageBoxBottom] = (unsigned)((long long)ydpi * (media->length - media->bottom) / 2540);
+  h->cupsInteger[CUPS_RASTER_PWG_ImageBoxLeft]   = (unsigned)((long long)xdpi * media->left / 2540);
+  h->cupsInteger[CUPS_RASTER_PWG_ImageBoxRight]  = (unsigned)((long long)xdpi * (media->width - media->right) / 2540 - 1);
+  h->cupsInteger[CUPS_RASTER_PWG_ImageBoxTop]    = (unsigned)((long long)ydpi * media->top / 2540 - 1);
 
   // Colorspace and bytes per line...
   if (!strcmp(type, "adobe-rgb_8"))
@@ -477,7 +492,7 @@ cupsRasterInitHeader(
 
   h->cupsColorOrder   = CUPS_ORDER_CHUNKED;
   h->cupsNumColors    = h->cupsBitsPerPixel / h->cupsBitsPerColor;
-  h->cupsBytesPerLine = (h->cupsWidth * h->cupsBitsPerPixel + 7) / 8;
+  h->cupsBytesPerLine = (unsigned)(((unsigned long long)h->cupsWidth * h->cupsBitsPerPixel + 7) / 8);
 
   // Duplex support...
   h->cupsInteger[CUPS_RASTER_PWG_CrossFeedTransform] = 1;

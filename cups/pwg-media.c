@@ -446,6 +446,13 @@ pwgInitSize(pwg_size_t *size,		// I - Size to initialize
 
       if (x_dimension && y_dimension)
       {
+        if (x_dimension->values[0].integer <= 0 ||
+            y_dimension->values[0].integer <= 0)
+        {
+          _cupsSetError(IPP_STATUS_ERROR_INTERNAL, _("Invalid media-size in media-col."), 1);
+          return (false);
+        }
+
         size->width  = x_dimension->values[0].integer;
 	size->length = y_dimension->values[0].integer;
       }
@@ -481,6 +488,15 @@ pwgInitSize(pwg_size_t *size,		// I - Size to initialize
 					   IPP_TAG_INTEGER);
     if (media_bottom_margin && media_left_margin && media_right_margin && media_top_margin)
     {
+      if (media_bottom_margin->values[0].integer < 0 ||
+          media_left_margin->values[0].integer < 0 ||
+          media_right_margin->values[0].integer < 0 ||
+          media_top_margin->values[0].integer < 0)
+      {
+        _cupsSetError(IPP_STATUS_ERROR_INTERNAL, _("Invalid media margins in media-col."), 1);
+        return (false);
+      }
+
       *margins_set = true;
       size->bottom = media_bottom_margin->values[0].integer;
       size->left   = media_left_margin->values[0].integer;
