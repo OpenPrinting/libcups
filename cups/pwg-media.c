@@ -18,6 +18,7 @@
 
 #define _PWG_MEDIA_IN(p,l,a,x,y) {p, l, a, (int)(x * 2540), (int)(y * 2540)}
 #define _PWG_MEDIA_MM(p,l,a,x,y) {p, l, a, (int)(x * 100), (int)(y * 100)}
+#define _CUPS_MAX_PWG		10000000	// 100m in PWG units
 
 
 //
@@ -447,7 +448,9 @@ pwgInitSize(pwg_size_t *size,		// I - Size to initialize
       if (x_dimension && y_dimension)
       {
         if (x_dimension->values[0].integer <= 0 ||
-            y_dimension->values[0].integer <= 0)
+            y_dimension->values[0].integer <= 0 ||
+            x_dimension->values[0].integer > _CUPS_MAX_PWG ||
+            y_dimension->values[0].integer > _CUPS_MAX_PWG)
         {
           _cupsSetError(IPP_STATUS_ERROR_INTERNAL, _("Invalid media-size in media-col."), 1);
           return (false);
@@ -491,7 +494,11 @@ pwgInitSize(pwg_size_t *size,		// I - Size to initialize
       if (media_bottom_margin->values[0].integer < 0 ||
           media_left_margin->values[0].integer < 0 ||
           media_right_margin->values[0].integer < 0 ||
-          media_top_margin->values[0].integer < 0)
+          media_top_margin->values[0].integer < 0 ||
+          media_bottom_margin->values[0].integer > _CUPS_MAX_PWG ||
+          media_left_margin->values[0].integer > _CUPS_MAX_PWG ||
+          media_right_margin->values[0].integer > _CUPS_MAX_PWG ||
+          media_top_margin->values[0].integer > _CUPS_MAX_PWG)
       {
         _cupsSetError(IPP_STATUS_ERROR_INTERNAL, _("Invalid media margins in media-col."), 1);
         return (false);
