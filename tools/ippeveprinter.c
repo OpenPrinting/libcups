@@ -2892,7 +2892,7 @@ html_escape(ippeve_client_t *client,	// I - Client
       }
       else if (*s == '\"')
       {
-        if (httpWrite(client->http, "&quot;", 5) < 0)
+        if (httpWrite(client->http, "&quot;", 6) < 0)
           return (false);
       }
       else if (httpWrite(client->http, "&lt;", 4) < 0)

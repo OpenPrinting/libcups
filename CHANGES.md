@@ -38,6 +38,7 @@ v3.0.6 - YYYY-MM-DD
 - Fixed nested parentheses with `ippfind`.
 - Fixed saving of public certificates when no private key is available.
 - Fixed raster validation code to handle packed 3-color data properly.
+- Fixed `ippeveprinter` HTML escaping of double quotes in the web interface.
 
 
 v3.0.5 - 2026-11-27
