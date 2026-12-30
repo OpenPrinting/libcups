@@ -134,7 +134,9 @@ Only runs the listed tests.
 Tests are numbered in the order they run, starting at 1 for each test file, and the number is shown before each test name.
 \fINUMBERS\fR is a comma-separated list of numbers and ranges, for example "5,12\-14" or "20\-".
 Earlier tests that set variables with DEFINE\-MATCH, DEFINE\-NO\-MATCH, or DEFINE\-VALUE still run so that later tests see the same values.
-Tests that work on the same job, for example Create\-Job, Send\-Document, and Cancel\-Job tests, should be listed together.
+Tests with "SKIP\-PREVIOUS\-ERROR yes" that come right after a test that runs also run, since they depend on it.
+For example, picking a Create\-Job test also runs the Send\-Document and Cancel\-Job tests that follow it.
+Picking one of those later tests does not run the tests before it.
 .TP 5
 \fB\-\-user\-agent \fIUSER-AGENT\fR
 Specifies the HTTP User-Agent string to use.

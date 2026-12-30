@@ -227,7 +227,9 @@ Only runs the listed tests.
 Tests are numbered in the order they run, starting at 1 for each test file, and the number is shown before each test name.
 <em>NUMBERS</em> is a comma-separated list of numbers and ranges, for example &quot;5,12-14&quot; or &quot;20-&quot;.
 Earlier tests that set variables with DEFINE-MATCH, DEFINE-NO-MATCH, or DEFINE-VALUE still run so that later tests see the same values.
-Tests that work on the same job, for example Create-Job, Send-Document, and Cancel-Job tests, should be listed together.
+Tests with &quot;SKIP-PREVIOUS-ERROR yes&quot; that come right after a test that runs also run, since they depend on it.
+For example, picking a Create-Job test also runs the Send-Document and Cancel-Job tests that follow it.
+Picking one of those later tests does not run the tests before it.
 </p>
     <p style="margin-left: 2.5em; text-indent: -2.5em;"><strong>--user-agent </strong><em>USER-AGENT</em><br>
 Specifies the HTTP User-Agent string to use.

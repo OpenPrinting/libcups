@@ -175,6 +175,7 @@ typedef struct ipptool_test_s		// Test Data
   ipp_op_t	op;			// Operation code
   cups_array_t	*errors;		// Errors array
   bool		prev_pass,		// Result of previous test
+		prev_ran,		// Did the previous test run (`--test`)?
 		skip_previous;		// Skip on previous test failure?
   char		compression[16];	// COMPRESSION value
   useconds_t	delay;                  // Initial delay
@@ -1531,21 +1532,25 @@ do_test(ipp_file_t     *f,		// I - IPP data file
   if (Cancel)
     return (false);
 
-  // Number the test and ignore it if it was not picked with `--test`.  Earlier
-  // tests that define variables still run since later tests may need the
-  // values...
+  // Number the test and ignore it if it was not picked with `--test`.  Tests
+  // that use SKIP-PREVIOUS-ERROR depend on the previous test, so they run when
+  // it ran.  Earlier tests that define variables also run since later tests
+  // may need the values...
   data->test_number ++;
 
-  if (data->tests && test_selected(data->tests, data->test_number, NULL) == 0 && (data->test_number > data->tests_last || !test_defines_vars(data)))
+  if (data->tests && test_selected(data->tests, data->test_number, NULL) == 0 && !(data->skip_previous && data->prev_ran) && (data->test_number > data->tests_last || !test_defines_vars(data)))
   {
     ippDelete(ippFileGetAttributes(f));
     ippFileSetAttributes(f, NULL);
 
     data->pause[0] = '\0';
+    data->prev_ran = false;
     clear_data(data);
 
     return (true);
   }
+
+  data->prev_ran = true;
 
   print_file_header(f, data);
 
@@ -6584,6 +6589,7 @@ token_cb(ipp_file_t     *f,		// I - IPP file data
         inc_pass = do_tests(get_filename(ippFileGetFilename(f), filename, temp, sizeof(filename)), &inc_data);
 
         data->test_number = inc_data.test_number;
+        data->prev_ran    = inc_data.prev_ran;
         data->test_count += inc_data.test_count;
         data->pass_count += inc_data.pass_count;
         data->fail_count += inc_data.fail_count;
@@ -6628,6 +6634,7 @@ token_cb(ipp_file_t     *f,		// I - IPP file data
         inc_pass = do_tests(get_filename(ippFileGetFilename(f), filename, temp, sizeof(filename)), &inc_data);
 
         data->test_number = inc_data.test_number;
+        data->prev_ran    = inc_data.prev_ran;
         data->test_count += inc_data.test_count;
         data->pass_count += inc_data.pass_count;
         data->fail_count += inc_data.fail_count;
@@ -6672,6 +6679,7 @@ token_cb(ipp_file_t     *f,		// I - IPP file data
         inc_pass = do_tests(get_filename(ippFileGetFilename(f), filename, temp, sizeof(filename)), &inc_data);
 
         data->test_number = inc_data.test_number;
+        data->prev_ran    = inc_data.prev_ran;
         data->test_count += inc_data.test_count;
         data->pass_count += inc_data.pass_count;
         data->fail_count += inc_data.fail_count;
