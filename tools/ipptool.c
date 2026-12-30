@@ -812,7 +812,7 @@ main(int  argc,				// I - Number of command-line args
     }
   }
 
-  if ((data->output == IPPTOOL_OUTPUT_TEST || (data->output == IPPTOOL_OUTPUT_PLIST && data->outfile)) && data->test_count > 1)
+  if ((data->output == IPPTOOL_OUTPUT_TEST || (data->output == IPPTOOL_OUTPUT_PLIST && data->outfile != cupsFileStdout())) && data->test_count > 1)
   {
     // Show a summary report if there were multiple tests...
     cupsFilePrintf(cupsFileStdout(), "\nSummary: %d tests, %d passed, %d failed, %d skipped\nScore: %d%%\n", data->test_count, data->pass_count, data->fail_count, data->skip_count, 100 * (data->pass_count + data->skip_count) / data->test_count);
@@ -6434,6 +6434,7 @@ token_cb(ipp_file_t     *f,		// I - IPP file data
         data->pass_count += inc_data.pass_count;
         data->fail_count += inc_data.fail_count;
         data->skip_count += inc_data.skip_count;
+        data->xml_header  = inc_data.xml_header;
 
         if (!inc_pass && data->stop_after_include_error)
         {
@@ -6477,6 +6478,7 @@ token_cb(ipp_file_t     *f,		// I - IPP file data
         data->pass_count += inc_data.pass_count;
         data->fail_count += inc_data.fail_count;
         data->skip_count += inc_data.skip_count;
+        data->xml_header  = inc_data.xml_header;
 
         if (!inc_pass && data->stop_after_include_error)
         {
@@ -6520,6 +6522,7 @@ token_cb(ipp_file_t     *f,		// I - IPP file data
         data->pass_count += inc_data.pass_count;
         data->fail_count += inc_data.fail_count;
         data->skip_count += inc_data.skip_count;
+        data->xml_header  = inc_data.xml_header;
 
         if (!inc_pass && data->stop_after_include_error)
         {
