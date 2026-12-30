@@ -24,6 +24,7 @@ extern void CGContextSetCTM(CGContextRef c, CGAffineTransform m);
 #endif // HAVE_COREGRAPHICS_H
 
 #include "dither.h"
+#include <signal.h>
 
 #if _WIN32
 #  include <fcntl.h>
@@ -34,6 +35,7 @@ extern void CGContextSetCTM(CGContextRef c, CGAffineTransform m);
 extern char **environ;
 #  include <spawn.h>
 #  include <sys/fcntl.h>
+#  include <sys/stat.h>
 #  include <sys/wait.h>
 #endif // _WIN32
 
@@ -171,6 +173,8 @@ static char		PdftopsCommand[1024] = "";
 static char		PdftoppmCommand[1024] = "";
 					// "pdftoppm" command path, if any
 #endif // !_HAVE_COREGRAPHICS_H
+static char		PDFFile[1024] = "";
+					// Temporary PDF file, if any
 static const char	*Prefix;	// Error message prefix (typically the command name or "ERROR" if running from ippeveprinter/ippserver
 static int		Verbosity = 0;	// Log level
 
@@ -230,6 +234,8 @@ static void	raster_init(xform_raster_t *ras);
 static bool	raster_start_job(xform_raster_t *ras, xform_write_cb_t cb, void *ctx);
 static bool	raster_start_page(xform_raster_t *ras, unsigned page, xform_write_cb_t cb, void *ctx);
 static void	raster_write_line(xform_raster_t *ras, unsigned y, const unsigned char *line, xform_write_cb_t cb, void *ctx);
+static void	remove_pdf(void);
+static void	remove_pdf_signal(int sig);
 static bool	resource_dict_cb(pdfio_dict_t *dict, const char *key, xform_page_t *outpage);
 static bool	show_aligned(pdfio_stream_t *st, pdfio_obj_t *font, double fsize, bool unicode, double x, double y, int align, const char *s);
 static bool	show_label_and_value(pdfio_stream_t *st, pdfio_obj_t *font, double fsize, bool unicode, double x, double y, cups_lang_t *lang, bool rtl, const char *label, const char *value);
@@ -261,7 +267,6 @@ main(int  argc,				// I - Number of command-line args
   size_t	num_options = 0;	// Number of options
   cups_option_t	*options = NULL;	// Options
   ipp_options_t	*ipp_options;		// IPP options
-  char		pdf_file[1024];		// Temporary PDF filename
   unsigned	pdf_pages = 0;		// Number of pages in PDF file
   int		fd = 1;			// Output file/socket
   http_t	*http = NULL;		// Output HTTP connection
@@ -555,10 +560,20 @@ main(int  argc,				// I - Number of command-line args
     return (usage(stderr));
   }
 
+  // Temporary files contain the documents being printed, so only allow access by
+  // the current user and remove the (combined) PDF file when we are done...
+#if !_WIN32
+  umask(077);
+  signal(SIGPIPE, remove_pdf_signal);
+#endif // !_WIN32
+  signal(SIGINT, remove_pdf_signal);
+  signal(SIGTERM, remove_pdf_signal);
+  atexit(remove_pdf);
+
   // Prepare a (combined) PDF file from the input files for printing...
   ipp_options = ippOptionsNew(num_options, options);
 
-  if (!prepare_documents(num_files, files, ipp_options, sheet_back, pdf_file, sizeof(pdf_file), output_type, &pdf_pages, !strcasecmp(output_type, "application/pdf")))
+  if (!prepare_documents(num_files, files, ipp_options, sheet_back, PDFFile, sizeof(PDFFile), output_type, &pdf_pages, !strcasecmp(output_type, "application/pdf")))
   {
     // Unable to prepare documents, exit...
     ippOptionsDelete(ipp_options);
@@ -739,7 +754,7 @@ main(int  argc,				// I - Number of command-line args
   if (!strcasecmp(output_type, "application/postscript") && cupsFileFind("pdftops", getenv("PATH"), true, PdftopsCommand, sizeof(PdftopsCommand)))
   {
     // Do PostScript transform...
-    status = ps_convert_pdf(pdf_file, write_cb, write_ptr);
+    status = ps_convert_pdf(PDFFile, write_cb, write_ptr);
   }
   else if (strcasecmp(output_type, "application/pdf"))
   {
@@ -766,7 +781,7 @@ main(int  argc,				// I - Number of command-line args
         types = "sgray_8";
     }
 
-    if (!xform_document(pdf_file, pdf_pages, ipp_options, output_type, resolutions, sheet_back, types, write_cb, write_ptr))
+    if (!xform_document(PDFFile, pdf_pages, ipp_options, output_type, resolutions, sheet_back, types, write_cb, write_ptr))
       status = 1;
   }
   else
@@ -776,9 +791,9 @@ main(int  argc,				// I - Number of command-line args
     char	buffer[32768];		// Buffer
     ssize_t	bytes;			// Number of bytes
 
-    if ((fp = cupsFileOpen(pdf_file, "r")) == NULL)
+    if ((fp = cupsFileOpen(PDFFile, "r")) == NULL)
     {
-      cupsLangPrintf(stderr, _("%s: Unable to open '%s': %s"), Prefix, pdf_file, strerror(errno));
+      cupsLangPrintf(stderr, _("%s: Unable to open '%s': %s"), Prefix, PDFFile, strerror(errno));
       status = 1;
     }
     else
@@ -4422,6 +4437,32 @@ raster_write_line(
   (void)ctx;
 
   cupsRasterWritePixels(ras->ras, (unsigned char *)line, ras->out_length);
+}
+
+
+//
+// 'remove_pdf()' - Remove the temporary PDF file, if any.
+//
+
+static void
+remove_pdf(void)
+{
+  if (PDFFile[0])
+    unlink(PDFFile);
+}
+
+
+//
+// 'remove_pdf_signal()' - Remove the temporary PDF file when canceled.
+//
+
+static void
+remove_pdf_signal(int sig)		// I - Signal
+{
+  remove_pdf();
+
+  signal(sig, SIG_DFL);
+  raise(sig);
 }
 
 
