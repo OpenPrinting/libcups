@@ -144,6 +144,8 @@ typedef struct ipptool_test_s		// Test Data
   bool		repeat_on_busy;		// Repeat tests on server-error-busy
   bool		stop_after_include_error;
 					// Stop after include errors?
+  const char	*tests;			// Test numbers to run (`--test`), if any
+  int		tests_last;		// Last test number to run
   double	timeout;		// Timeout for connection
   bool		validate_headers;	// Validate HTTP headers in response?
   int		verbosity;		// Show all attributes?
@@ -163,7 +165,8 @@ typedef struct ipptool_test_s		// Test Data
   bool		show_header,		// Show the test header?
 		xml_header,		// `true` if XML plist header was written
 		pass;			// Have we passed all tests?
-  int		test_count,		// Number of tests (total)
+  int		test_number,		// Number of the current test in the file
+		test_count,		// Number of tests (total)
 		pass_count,		// Number of tests that passed
 		fail_count,		// Number of tests that failed
 		skip_count;		// Number of tests that were skipped
@@ -172,6 +175,7 @@ typedef struct ipptool_test_s		// Test Data
   ipp_op_t	op;			// Operation code
   cups_array_t	*errors;		// Errors array
   bool		prev_pass,		// Result of previous test
+		prev_ran,		// Did the previous test run (`--test`)?
 		skip_previous;		// Skip on previous test failure?
   char		compression[16];	// COMPRESSION value
   useconds_t	delay;                  // Initial delay
@@ -246,6 +250,7 @@ static void	pause_message(const char *message);
 static bool	pdf_error_cb(pdfio_file_t *pdf, const char *message, cups_array_t *errors);
 static void	print_attr(cups_file_t *outfile, ipptool_output_t output, ipp_attribute_t *attr, ipp_tag_t *group);
 static ipp_attribute_t *print_csv(ipptool_test_t *data, ipp_t *ipp, ipp_attribute_t *attr, int num_displayed, char **displayed, size_t *widths);
+static void	print_file_header(ipp_file_t *f, ipptool_test_t *data);
 static void	print_fatal_error(ipptool_test_t *data, const char *s, ...) _CUPS_FORMAT(2, 3);
 static void	print_ippserver_attr(ipptool_test_t *data, ipp_attribute_t *attr, int indent);
 static void	print_ippserver_string(ipptool_test_t *data, const char *s, size_t len);
@@ -259,6 +264,8 @@ static void	set_client_certificate(ipptool_test_t *data);
 #ifndef _WIN32
 static void	sigterm_handler(int sig);
 #endif // _WIN32
+static bool	test_defines_vars(ipptool_test_t *data);
+static int	test_selected(const char *tests, int number, int *last);
 static bool	timeout_cb(http_t *http, void *user_data);
 static bool	token_cb(ipp_file_t *f, ipptool_test_t *data, const char *token);
 static int	usage(FILE *out);
@@ -379,6 +386,26 @@ main(int  argc,				// I - Number of command-line args
     else if (!strcmp(argv[i], "--stop-after-include-error"))
     {
       data->stop_after_include_error = true;
+    }
+    else if (!strcmp(argv[i], "--test"))
+    {
+      i ++;
+
+      if (i >= argc)
+      {
+        cupsLangPrintf(stderr, _("%s: Missing test numbers after '--test'."), "ipptool");
+        free_data(data);
+	return (usage(stderr));
+      }
+
+      if (test_selected(argv[i], 0, &data->tests_last) < 0)
+      {
+        cupsLangPrintf(stderr, _("%s: Bad test numbers '%s'."), "ipptool", argv[i]);
+        free_data(data);
+	return (usage(stderr));
+      }
+
+      data->tests = argv[i];
     }
     else if (!strcmp(argv[i], "--user-agent"))
     {
@@ -771,6 +798,8 @@ main(int  argc,				// I - Number of command-line args
         testfile = argv[i];
       }
 
+      data->test_number = 0;
+
       if (access(testfile, 0))
       {
         cupsLangPrintf(stderr, _("%s: Unable to open '%s': %s"), "ipptool", testfile, strerror(errno));
@@ -799,6 +828,7 @@ main(int  argc,				// I - Number of command-line args
     while (repeat > 1)
     {
       usleep((useconds_t)interval);
+      data->test_number = 0;
       do_tests(testfile, data);
       repeat --;
     }
@@ -808,6 +838,7 @@ main(int  argc,				// I - Number of command-line args
     for (;;)
     {
       usleep((useconds_t)interval);
+      data->test_number = 0;
       do_tests(testfile, data);
     }
   }
@@ -1394,7 +1425,7 @@ do_monitor_printer_state(
       }
 
       if (found && expect->display_match && (data->output == IPPTOOL_OUTPUT_TEST || (data->output == IPPTOOL_OUTPUT_PLIST && data->outfile != cupsFileStdout())))
-	cupsFilePrintf(cupsFileStdout(), "CONT]\n\n%s\n\n    %-68.68s [", expect->display_match, data->name);
+	cupsFilePrintf(cupsFileStdout(), "CONT]\n\n%s\n\n    %3d %-64.64s [", expect->display_match, data->test_number, data->name);
 
       if (found && expect->define_match)
       {
@@ -1501,6 +1532,28 @@ do_test(ipp_file_t     *f,		// I - IPP data file
   if (Cancel)
     return (false);
 
+  // Number the test and ignore it if it was not picked with `--test`.  Tests
+  // that use SKIP-PREVIOUS-ERROR depend on the previous test, so they run when
+  // it ran.  Earlier tests that define variables also run since later tests
+  // may need the values...
+  data->test_number ++;
+
+  if (data->tests && test_selected(data->tests, data->test_number, NULL) == 0 && !(data->skip_previous && data->prev_ran) && (data->test_number > data->tests_last || !test_defines_vars(data)))
+  {
+    ippDelete(ippFileGetAttributes(f));
+    ippFileSetAttributes(f, NULL);
+
+    data->pause[0] = '\0';
+    data->prev_ran = false;
+    clear_data(data);
+
+    return (true);
+  }
+
+  data->prev_ran = true;
+
+  print_file_header(f, data);
+
   if (getenv("IPPTOOL_DEBUG"))
     fprintf(stderr, "ipptool: Doing test '%s', num_expects=%u, num_statuses=%u.\n", data->name, (unsigned)data->num_expects, (unsigned)data->num_statuses);
 
@@ -1574,7 +1627,7 @@ do_test(ipp_file_t     *f,		// I - IPP data file
 	print_attr(cupsFileStdout(), IPPTOOL_OUTPUT_TEST, attrptr, NULL);
     }
 
-    cupsFilePrintf(cupsFileStdout(), "    %-68.68s [", data->name);
+    cupsFilePrintf(cupsFileStdout(), "    %3d %-64.64s [", data->test_number, data->name);
   }
 
   if ((data->skip_previous && !data->prev_pass) || data->skip_test || data->pass_test)
@@ -2307,7 +2360,7 @@ do_test(ipp_file_t     *f,		// I - IPP data file
 
       if (data->output == IPPTOOL_OUTPUT_TEST || (data->output == IPPTOOL_OUTPUT_PLIST && data->outfile != cupsFileStdout()))
       {
-	cupsFilePrintf(cupsFileStdout(), "    %-68.68s [", data->name);
+	cupsFilePrintf(cupsFileStdout(), "    %3d %-64.64s [", data->test_number, data->name);
       }
 
       ippDelete(response);
@@ -4512,6 +4565,27 @@ print_csv(
 
 
 //
+// 'print_file_header()' - Show the test file header if not yet shown.
+//
+
+static void
+print_file_header(ipp_file_t     *f,	// I - IPP data file
+                  ipptool_test_t *data)	// I - Test data
+{
+  if (!data->show_header)
+    return;
+
+  if (data->output == IPPTOOL_OUTPUT_PLIST)
+    print_xml_header(data);
+
+  if (data->output == IPPTOOL_OUTPUT_TEST || (data->output == IPPTOOL_OUTPUT_PLIST && data->outfile != cupsFileStdout()))
+    cupsFilePrintf(cupsFileStdout(), "\"%s\":\n", ippFileGetFilename(f));
+
+  data->show_header = false;
+}
+
+
+//
 // 'print_fatal_error()' - Print a fatal error message.
 //
 
@@ -5216,6 +5290,96 @@ sigterm_handler(int sig)		// I - Signal number (unused)
   signal(SIGTERM, SIG_DFL);
 }
 #endif // !_WIN32
+
+
+//
+// 'test_defines_vars()' - Return whether the current test defines variables.
+//
+
+static bool				// O - `true` if the test defines variables
+test_defines_vars(ipptool_test_t *data)	// I - Test data
+{
+  size_t		i;		// Looping var
+  ipptool_expect_t	*expect;	// Current EXPECT
+  ipptool_status_t	*status;	// Current STATUS
+
+
+  for (i = data->num_expects, expect = data->expects; i > 0; i --, expect ++)
+  {
+    if (expect->define_match || expect->define_no_match || expect->define_value)
+      return (true);
+  }
+
+  for (i = data->num_monitor_expects, expect = data->monitor_expects; i > 0; i --, expect ++)
+  {
+    if (expect->define_match || expect->define_no_match || expect->define_value)
+      return (true);
+  }
+
+  for (i = data->num_statuses, status = data->statuses; i > 0; i --, status ++)
+  {
+    if (status->define_match || status->define_no_match || status->define_value)
+      return (true);
+  }
+
+  return (false);
+}
+
+
+//
+// 'test_selected()' - Check a test number against a `--test` list.
+//
+// The list contains numbers and ranges separated by commas, for example
+// "5,12-14,20-".  A range with no upper number goes to the last test.
+//
+
+static int				// O - 1 if selected, 0 if not, -1 if the list is bad
+test_selected(const char *tests,	// I - List of test numbers
+              int        number,	// I - Test number
+              int        *last)		// O - Last test number in list or `NULL`
+{
+  const char	*ptr;			// Pointer into list
+  char		*end;			// End of number
+  long		lower,			// Lower number in range
+		upper;			// Upper number in range
+  int		ret = 0;		// Return value
+
+
+  for (ptr = tests; *ptr; ptr = end)
+  {
+    if (!_cups_isdigit(*ptr) || (lower = strtol(ptr, &end, 10)) < 1 || lower > INT_MAX)
+      return (-1);
+
+    upper = lower;
+
+    if (*end == '-')
+    {
+      if (_cups_isdigit(end[1]))
+      {
+        if ((upper = strtol(end + 1, &end, 10)) < lower || upper > INT_MAX)
+          return (-1);
+      }
+      else
+      {
+        upper = INT_MAX;
+        end ++;
+      }
+    }
+
+    if (*end == ',' && end[1])
+      end ++;
+    else if (*end)
+      return (-1);
+
+    if (number >= lower && number <= upper)
+      ret = 1;
+
+    if (last && upper > *last)
+      *last = (int)upper;
+  }
+
+  return (ptr == tests ? -1 : ret);
+}
 
 
 //
@@ -6302,16 +6466,10 @@ token_cb(ipp_file_t     *f,		// I - IPP file data
       // Start new test...
       const char *resource;		// Resource path
 
-      if (data->show_header)
-      {
-	if (data->output == IPPTOOL_OUTPUT_PLIST)
-	  print_xml_header(data);
-
-	if (data->output == IPPTOOL_OUTPUT_TEST || (data->output == IPPTOOL_OUTPUT_PLIST && data->outfile != cupsFileStdout()))
-	  cupsFilePrintf(cupsFileStdout(), "\"%s\":\n", ippFileGetFilename(f));
-
-	data->show_header = false;
-      }
+      // Show the file header now unless `--test` is used, then do_test shows
+      // it when a test runs...
+      if (!data->tests)
+        print_file_header(f, data);
 
       if ((resource = ippFileGetVar(data->parent, "resource")) == NULL)
         resource = "/ipp/print";
@@ -6430,6 +6588,8 @@ token_cb(ipp_file_t     *f,		// I - IPP file data
 
         inc_pass = do_tests(get_filename(ippFileGetFilename(f), filename, temp, sizeof(filename)), &inc_data);
 
+        data->test_number = inc_data.test_number;
+        data->prev_ran    = inc_data.prev_ran;
         data->test_count += inc_data.test_count;
         data->pass_count += inc_data.pass_count;
         data->fail_count += inc_data.fail_count;
@@ -6473,6 +6633,8 @@ token_cb(ipp_file_t     *f,		// I - IPP file data
 
         inc_pass = do_tests(get_filename(ippFileGetFilename(f), filename, temp, sizeof(filename)), &inc_data);
 
+        data->test_number = inc_data.test_number;
+        data->prev_ran    = inc_data.prev_ran;
         data->test_count += inc_data.test_count;
         data->pass_count += inc_data.pass_count;
         data->fail_count += inc_data.fail_count;
@@ -6516,6 +6678,8 @@ token_cb(ipp_file_t     *f,		// I - IPP file data
 
         inc_pass = do_tests(get_filename(ippFileGetFilename(f), filename, temp, sizeof(filename)), &inc_data);
 
+        data->test_number = inc_data.test_number;
+        data->prev_ran    = inc_data.prev_ran;
         data->test_count += inc_data.test_count;
         data->pass_count += inc_data.pass_count;
         data->fail_count += inc_data.fail_count;
@@ -6654,6 +6818,7 @@ usage(FILE *out)
   cupsLangPuts(out, _("--help                         Show this help"));
   cupsLangPuts(out, _("--ippfile FILENAME             Produce IPP attribute file"));
   cupsLangPuts(out, _("--stop-after-include-error     Stop tests after a failed INCLUDE"));
+  cupsLangPuts(out, _("--test NUMBERS                 Only run the listed tests (\"5,12-14\")"));
   cupsLangPuts(out, _("--user-agent USER-AGENT        Set the HTTP User-Agent string"));
   cupsLangPuts(out, _("--version                      Show the program version"));
   cupsLangPuts(out, _("-4                             Connect using IPv4"));
