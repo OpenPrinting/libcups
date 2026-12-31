@@ -15,11 +15,24 @@
 
 
 //
+// Local types...
+//
+
+typedef struct test_ioctx_s		// Simulated I/O error context
+{
+  const unsigned char	*buf;		// Initial bytes
+  size_t		pos,		// Current offset
+			len;		// Total initial bytes
+} test_ioctx_t;
+
+
+//
 // Local functions...
 //
 
 static int	do_ras_file(const char *filename);
 static int	do_raster_tests(cups_raster_mode_t mode);
+static ssize_t	io_error_read_cb(void *ctx, unsigned char *buffer, size_t length);
 static void	print_changes(cups_page_header_t *header, cups_page_header_t *expected);
 
 
@@ -643,10 +656,163 @@ do_raster_tests(cups_raster_mode_t mode)// O - Write mode
     }
   }
 
+  // Verify clean EOF after the last page...
+  testBegin("cupsRasterReadHeader(EOF)");
+  if (cupsRasterReadHeader(r, &header))
+  {
+    testEndMessage(false, "unexpected extra page");
+    errors ++;
+  }
+  else if (cupsRasterGetErrorString() != NULL)
+  {
+    testEndMessage(false, "unexpected error '%s'", cupsRasterGetErrorString());
+    errors ++;
+  }
+  else
+  {
+    testEnd(true);
+  }
+
   cupsRasterClose(r);
   fclose(fp);
 
+  // Verify that a truncated subsequent page header reports an error...
+  if ((fp = fopen("test.raster", "ab")) != NULL)
+  {
+    static const unsigned char trailing[10] = { 0 };
+
+    fwrite(trailing, 1, sizeof(trailing), fp);
+    fclose(fp);
+
+    if ((fp = fopen("test.raster", "rb")) != NULL)
+    {
+      if ((r = cupsRasterOpen(fileno(fp), CUPS_RASTER_READ)) != NULL)
+      {
+        unsigned	y;		// Current line
+
+        for (page = 0; page < 4; page ++)
+        {
+          if (!cupsRasterReadHeader(r, &header))
+            break;
+
+          for (y = 0; y < header.cupsHeight; y ++)
+          {
+            if (cupsRasterReadPixels(r, data, header.cupsBytesPerLine) != header.cupsBytesPerLine)
+              break;
+          }
+        }
+
+        testBegin("cupsRasterReadHeader(truncated header)");
+        if (cupsRasterReadHeader(r, &header))
+        {
+          testEndMessage(false, "unexpectedly succeeded");
+          errors ++;
+        }
+        else if (cupsRasterGetErrorString() == NULL)
+        {
+          testEndMessage(false, "missing error string");
+          errors ++;
+        }
+        else
+        {
+          testEndMessage(true, "%s", cupsRasterGetErrorString());
+        }
+
+        cupsRasterClose(r);
+      }
+
+      fclose(fp);
+    }
+  }
+
+  // Verify that an I/O error while reading a page header reports an error...
+  {
+    unsigned char	sync_buf[12];	// Sync word (+ Apple Raster file header)
+    size_t		sync_len = 4;	// Bytes to supply before returning I/O error
+    test_ioctx_t	ioctx;		// Simulated I/O error context
+
+    if (mode == CUPS_RASTER_WRITE_APPLE)
+    {
+      unsigned sync = htonl(CUPS_RASTER_SYNCapple);
+
+      memcpy(sync_buf, &sync, 4);
+      memset(sync_buf + 4, 0, 8);
+      sync_len = 12;
+    }
+    else if (mode == CUPS_RASTER_WRITE_PWG)
+    {
+      unsigned sync = htonl(CUPS_RASTER_SYNC_PWG);
+
+      memcpy(sync_buf, &sync, 4);
+    }
+    else if (mode == CUPS_RASTER_WRITE_COMPRESSED)
+    {
+      unsigned sync = CUPS_RASTER_SYNCv2;
+
+      memcpy(sync_buf, &sync, 4);
+    }
+    else
+    {
+      unsigned sync = CUPS_RASTER_SYNC;
+
+      memcpy(sync_buf, &sync, 4);
+    }
+
+    ioctx.buf = sync_buf;
+    ioctx.pos = 0;
+    ioctx.len = sync_len;
+
+    if ((r = cupsRasterOpenIO(io_error_read_cb, &ioctx, CUPS_RASTER_READ)) != NULL)
+    {
+      testBegin("cupsRasterReadHeader(I/O error)");
+      if (cupsRasterReadHeader(r, &header))
+      {
+        testEndMessage(false, "unexpectedly succeeded");
+        errors ++;
+      }
+      else if (cupsRasterGetErrorString() == NULL)
+      {
+        testEndMessage(false, "missing error string");
+        errors ++;
+      }
+      else
+      {
+        testEndMessage(true, "%s", cupsRasterGetErrorString());
+      }
+
+      cupsRasterClose(r);
+    }
+  }
+
   return (errors);
+}
+
+
+//
+// 'io_error_read_cb()' - Supply initial bytes, then simulate an I/O error.
+//
+
+static ssize_t				// O - Bytes read or `-1` on simulated error
+io_error_read_cb(void          *ctx,	// I - Context buffer
+                 unsigned char *buffer,	// I - Destination buffer
+                 size_t        length)	// I - Bytes requested
+{
+  test_ioctx_t	*ioctx = (test_ioctx_t *)ctx;
+					// Context buffer
+  size_t	avail;			// Available bytes
+
+
+  if (ioctx->pos >= ioctx->len)
+    return (-1);
+
+  avail = ioctx->len - ioctx->pos;
+  if (length > avail)
+    length = avail;
+
+  memcpy(buffer, ioctx->buf + ioctx->pos, length);
+  ioctx->pos += length;
+
+  return ((ssize_t)length);
 }
 
 

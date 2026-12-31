@@ -1269,6 +1269,7 @@ convert_raster(
 			*temp;		// Reallocated scanline buffer
   size_t		linesize = 0;	// Allocated scanline buffer size
   unsigned		page = 0,	// Current page number
+			expected_colors,// Expected color components for color space
 			x, y;		// Current column/row
   const char		*err;		// Raster error string
   bool			invert,		// Invert black polarity to grayscale?
@@ -1356,20 +1357,24 @@ convert_raster(
     pdfioDictSetNumber(imagedict, "BitsPerComponent", (double)header.cupsBitsPerColor);
     pdfioDictSetName(imagedict, "Filter", "FlateDecode");
 
-    invert = false;
+    invert          = false;
+    expected_colors = 0;
 
     switch (header.cupsColorSpace)
     {
       case CUPS_CSPACE_K :
-          invert = true;
+          expected_colors = 1;
+          invert          = true;
           pdfioDictSetName(imagedict, "ColorSpace", "DeviceGray");
           break;
 
       case CUPS_CSPACE_W :
+          expected_colors = 1;
           pdfioDictSetName(imagedict, "ColorSpace", "DeviceGray");
           break;
 
       case CUPS_CSPACE_SW :
+          expected_colors = 1;
           if ((csarray = pdfioArrayCreateColorFromStandard(pdf, 1, PDFIO_CS_SRGB)) == NULL)
             goto error;
 
@@ -1377,10 +1382,12 @@ convert_raster(
           break;
 
       case CUPS_CSPACE_RGB :
+          expected_colors = 3;
           pdfioDictSetName(imagedict, "ColorSpace", "DeviceRGB");
           break;
 
       case CUPS_CSPACE_SRGB :
+          expected_colors = 3;
           if ((csarray = pdfioArrayCreateColorFromStandard(pdf, 3, PDFIO_CS_SRGB)) == NULL)
             goto error;
 
@@ -1388,6 +1395,7 @@ convert_raster(
           break;
 
       case CUPS_CSPACE_ADOBERGB :
+          expected_colors = 3;
           if ((csarray = pdfioArrayCreateColorFromStandard(pdf, 3, PDFIO_CS_ADOBE)) == NULL)
             goto error;
 
@@ -1395,6 +1403,7 @@ convert_raster(
           break;
 
       case CUPS_CSPACE_CMYK :
+          expected_colors = 4;
           pdfioDictSetName(imagedict, "ColorSpace", "DeviceCMYK");
           break;
 
@@ -1403,6 +1412,8 @@ convert_raster(
             pdfio_dict_t  *labdict;	// Lab color space dictionary
             pdfio_array_t *wp,		// D65 white point array
                           *range;	// a*/b* range array
+
+            expected_colors = 3;
 
             if ((csarray = pdfioArrayCreate(pdf)) == NULL || (labdict = pdfioDictCreate(pdf)) == NULL || (wp = pdfioArrayCreate(pdf)) == NULL || (range = pdfioArrayCreate(pdf)) == NULL)
               goto error;
@@ -1427,6 +1438,12 @@ convert_raster(
       default :
           prepare_log(p, true, "Input Document %d: Unsupported raster color space %u on page %u.", document, (unsigned)header.cupsColorSpace, page);
           goto error;
+    }
+
+    if (header.cupsNumColors != expected_colors)
+    {
+      prepare_log(p, true, "Input Document %d: Invalid raster color count %u for color space %u on page %u.", document, header.cupsNumColors, (unsigned)header.cupsColorSpace, page);
+      goto error;
     }
 
     // Create the image object and stream raster scanlines into it...
@@ -4749,7 +4766,17 @@ read_raster_cb(void          *ctx,	// I - File pointer
                unsigned char *buffer,	// I - Read buffer
                size_t        length)	// I - Number of bytes to read
 {
-  return (cupsFileRead((cups_file_t *)ctx, (char *)buffer, length));
+  cups_file_t	*fp = (cups_file_t *)ctx;
+					// File pointer
+  ssize_t	bytes;			// Bytes read
+
+
+  errno = 0;
+
+  if ((bytes = cupsFileRead(fp, (char *)buffer, length)) < 0 && cupsFileEOF(fp) && errno == 0)
+    return (0);
+  else
+    return (bytes);
 }
 
 
