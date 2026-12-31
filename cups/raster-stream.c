@@ -20,7 +20,9 @@
 #define _CUPS_MAX_BYTES_PER_LINE	(16 * 1024 * 1024)
 #define _CUPS_MAX_BITS_PER_COLOR	16
 #define _CUPS_MAX_BITS_PER_PIXEL	240
+#define _CUPS_MAX_DPI			2880	// Maximum resolution in dots per inch
 #define _CUPS_MAX_HEIGHT		0x00ffffff
+#define _CUPS_MAX_PWG			10000000	// 100m in PWG units
 #define _CUPS_MAX_WIDTH			0x00ffffff
 
 
@@ -289,7 +291,16 @@ cupsRasterInitHeader(
 
   DEBUG_printf("cupsRasterInitHeader(h=%p, media=%p(%dx%d), optimize=\"%s\", quality=%d, intent=\"%s\", orientation=%d, sides=\"%s\", type=\"%s\", xdpi=%d, ydpi=%d, sheet_back=\"%s\")", (void *)h, (void *)media, media ? media->width : 0, media ? media->length : 0, optimize, quality, intent, orientation, sides, type, xdpi, ydpi, sheet_back);
 
-  if (!h || !media || !type || xdpi <= 0 || ydpi <= 0)
+  if (!h || !media || !type || xdpi <= 0 || ydpi <= 0 ||
+      xdpi > _CUPS_MAX_DPI || ydpi > _CUPS_MAX_DPI ||
+      media->width <= 0 || media->length <= 0 ||
+      media->width > _CUPS_MAX_PWG || media->length > _CUPS_MAX_PWG ||
+      media->left < 0 || media->right < 0 ||
+      media->top < 0 || media->bottom < 0 ||
+      media->left > media->width ||
+      media->right > media->width - media->left ||
+      media->bottom > media->length ||
+      media->top > media->length - media->bottom)
   {
     _cupsRasterAddError("%s", strerror(EINVAL));
     DEBUG_puts("1cupsRasterInitHeader: Returning false.");
@@ -353,8 +364,11 @@ cupsRasterInitHeader(
   h->HWResolution[0] = (unsigned)xdpi;
   h->HWResolution[1] = (unsigned)ydpi;
 
-  h->cupsWidth  = (unsigned)(media->width * xdpi / 2540);
-  h->cupsHeight = (unsigned)(media->length * ydpi / 2540);
+  // Divide before multiplying so the intermediate values cannot overflow
+  // a 32-bit long (or int) at the maximum dimension and resolution above,
+  // without needing a 64-bit intermediate type...
+  h->cupsWidth  = (unsigned)(((media->width / 2540) * xdpi) + (((media->width % 2540) * xdpi) / 2540));
+  h->cupsHeight = (unsigned)(((media->length / 2540) * ydpi) + (((media->length % 2540) * ydpi) / 2540));
 
   if (h->cupsWidth > _CUPS_MAX_WIDTH || h->cupsHeight > _CUPS_MAX_HEIGHT)
   {
@@ -363,10 +377,10 @@ cupsRasterInitHeader(
     return (false);
   }
 
-  h->cupsInteger[CUPS_RASTER_PWG_ImageBoxBottom] = (unsigned)(ydpi * (media->length - media->bottom) / 2540);
-  h->cupsInteger[CUPS_RASTER_PWG_ImageBoxLeft]   = (unsigned)(xdpi * media->left / 2540);
-  h->cupsInteger[CUPS_RASTER_PWG_ImageBoxRight]  = (unsigned)(xdpi * (media->width - media->right) / 2540 - 1);
-  h->cupsInteger[CUPS_RASTER_PWG_ImageBoxTop]    = (unsigned)(ydpi * media->top / 2540 - 1);
+  h->cupsInteger[CUPS_RASTER_PWG_ImageBoxBottom] = (unsigned)((((media->length - media->bottom) / 2540) * ydpi) + ((((media->length - media->bottom) % 2540) * ydpi) / 2540));
+  h->cupsInteger[CUPS_RASTER_PWG_ImageBoxLeft]   = (unsigned)(((media->left / 2540) * xdpi) + (((media->left % 2540) * xdpi) / 2540));
+  h->cupsInteger[CUPS_RASTER_PWG_ImageBoxRight]  = (unsigned)((((media->width - media->right) / 2540) * xdpi) + ((((media->width - media->right) % 2540) * xdpi) / 2540) - 1);
+  h->cupsInteger[CUPS_RASTER_PWG_ImageBoxTop]    = (unsigned)(((media->top / 2540) * ydpi) + (((media->top % 2540) * ydpi) / 2540) - 1);
 
   // Colorspace and bytes per line...
   if (!strcmp(type, "adobe-rgb_8"))
