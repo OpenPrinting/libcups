@@ -115,6 +115,12 @@ typedef struct xform_annot_s		// Annotation copy data
   double	scaling;		// Scaling factor for border widths
 } xform_annot_t;
 
+typedef struct xform_raster_io_s	// Raster input callback state
+{
+  cups_file_t	*fp;			// Input file
+  int		error;			// Sticky read/decompression error
+} xform_raster_io_t;
+
 typedef struct xform_raster_s xform_raster_t;
 					// Raster context
 
@@ -230,6 +236,7 @@ static void	raster_init(xform_raster_t *ras);
 static bool	raster_start_job(xform_raster_t *ras, xform_write_cb_t cb, void *ctx);
 static bool	raster_start_page(xform_raster_t *ras, unsigned page, xform_write_cb_t cb, void *ctx);
 static void	raster_write_line(xform_raster_t *ras, unsigned y, const unsigned char *line, xform_write_cb_t cb, void *ctx);
+static ssize_t	read_raster_cb(void *ctx, unsigned char *buffer, size_t length);
 static bool	resource_dict_cb(pdfio_dict_t *dict, const char *key, xform_page_t *outpage);
 static bool	show_aligned(pdfio_stream_t *st, pdfio_obj_t *font, double fsize, bool unicode, double x, double y, int align, const char *s);
 static bool	show_label_and_value(pdfio_stream_t *st, pdfio_obj_t *font, double fsize, bool unicode, double x, double y, cups_lang_t *lang, bool rtl, const char *label, const char *value);
@@ -507,7 +514,7 @@ main(int  argc,				// I - Number of command-line args
 	cupsLangPrintf(stderr, _("%s: Unknown format for \"%s\", please specify with '-i' option."), Prefix, argv[i]);
 	return (usage(stderr));
       }
-      else if (strcmp(files[num_files].format, "application/pdf") && strcmp(files[num_files].format, "image/jpeg") && strcmp(files[num_files].format, "image/png") && strcmp(files[num_files].format, "text/plain"))
+      else if (strcmp(files[num_files].format, "application/pdf") && strcmp(files[num_files].format, "image/jpeg") && strcmp(files[num_files].format, "image/png") && strcmp(files[num_files].format, "image/pwg-raster") && strcmp(files[num_files].format, "image/urf") && strcmp(files[num_files].format, "text/plain"))
       {
 	cupsLangPrintf(stderr, _("%s: Unsupported format '%s' for '%s'."), Prefix, files[num_files].format, argv[i]);
 	return (usage(stderr));
@@ -1254,10 +1261,348 @@ convert_raster(
     xform_document_t *d,		// I - Document
     int              document)		// I - Document number
 {
-  // TODO: Implement convert_raster
-  (void)p;
-  (void)d;
-  (void)document;
+  xform_raster_io_t	io;		// Raster input callback state
+  cups_raster_t		*ras;		// Raster stream
+  cups_page_header_t	header;		// Page header
+  pdfio_file_t		*pdf;		// Temporary PDF file
+  pdfio_dict_t		*imagedict,	// Image dictionary
+			*pagedict;	// Page dictionary
+  pdfio_array_t		*csarray;	// Color space array
+  pdfio_obj_t		*image;		// Image object
+  pdfio_stream_t	*st = NULL;	// Image/page stream
+  pdfio_rect_t		media;		// Page media/crop box
+  unsigned char		*line = NULL,	// Current scanline buffer
+			*temp;		// Reallocated scanline buffer
+  size_t		linesize = 0;	// Allocated scanline buffer size
+  unsigned		page = 0,	// Current page number
+			expected_colors,// Expected color components for color space
+			x, y;		// Current column/row
+  const char		*err;		// Raster error string
+  bool			invert,		// Invert black polarity to grayscale?
+			xflip,		// Flip horizontally?
+			yflip;		// Flip vertically?
+  static const unsigned short endian = 1;
+					// Endianness check constant
+  bool			swap16 = (*(const unsigned char *)&endian == 1);
+					// Byte-swap 16-bit samples to big-endian?
+
+
+  // Open the input raster file (supports both raw and gzip-compressed files)...
+  io.error = 0;
+  if ((io.fp = cupsFileOpen(d->filename, "r")) == NULL)
+  {
+    prepare_log(p, true, "Input Document %d: Unable to open '%s' - %s", document, d->filename, strerror(errno));
+    return (false);
+  }
+
+  if ((ras = cupsRasterOpenIO(read_raster_cb, &io, CUPS_RASTER_READ)) == NULL)
+  {
+    prepare_log(p, true, "Input Document %d: Unable to open raster stream '%s' - %s", document, d->filename, cupsRasterGetErrorString());
+    cupsFileClose(io.fp);
+    return (false);
+  }
+
+  // Create a temporary PDF file...
+  if ((pdf = pdfioFileCreateTemporary(d->tempfile, sizeof(d->tempfile), "1.7", &p->media, &p->media, pdfio_error_cb, p)) == NULL)
+  {
+    cupsRasterClose(ras);
+    cupsFileClose(io.fp);
+    return (false);
+  }
+
+  // Read each page from the raster stream...
+  while (cupsRasterReadHeader(ras, &header))
+  {
+    page ++;
+
+    if (Verbosity)
+      fprintf(stderr, "DEBUG: Raster page %u: %ux%ux%u@%ux%udpi, cspace=%u, bpc=%u, order=%u\n", page, header.cupsWidth, header.cupsHeight, header.cupsBitsPerPixel, header.HWResolution[0], header.HWResolution[1], (unsigned)header.cupsColorSpace, header.cupsBitsPerColor, (unsigned)header.cupsColorOrder);
+
+    // Validate chunked layout and PDF-compatible bit depth...
+    if (header.cupsColorOrder != CUPS_ORDER_CHUNKED)
+    {
+      prepare_log(p, true, "Input Document %d: Unsupported raster color order %u on page %u.", document, (unsigned)header.cupsColorOrder, page);
+      goto error;
+    }
+
+    if ((header.cupsBitsPerColor != 1 || header.cupsNumColors != 1) && header.cupsBitsPerColor != 8 && header.cupsBitsPerColor != 16)
+    {
+      prepare_log(p, true, "Input Document %d: Unsupported raster bit depth %u (%u colors) on page %u.", document, header.cupsBitsPerColor, header.cupsNumColors, page);
+      goto error;
+    }
+
+    if (header.cupsBitsPerPixel != (header.cupsNumColors * header.cupsBitsPerColor))
+    {
+      prepare_log(p, true, "Input Document %d: Unsupported raster pixel layout (%u bits/pixel) on page %u.", document, header.cupsBitsPerPixel, page);
+      goto error;
+    }
+
+    // Allocate or grow the scanline buffer...
+    if (header.cupsBytesPerLine > linesize)
+    {
+      if ((temp = realloc(line, header.cupsBytesPerLine)) == NULL)
+      {
+        prepare_log(p, true, "Input Document %d: Unable to allocate %u bytes for raster line.", document, header.cupsBytesPerLine);
+        goto error;
+      }
+
+      line     = temp;
+      linesize = header.cupsBytesPerLine;
+    }
+
+    // Create the PDF image XObject dictionary...
+    if ((imagedict = pdfioDictCreate(pdf)) == NULL)
+    {
+      prepare_log(p, true, "Input Document %d: Unable to create image dictionary.", document);
+      goto error;
+    }
+
+    pdfioDictSetName(imagedict, "Type", "XObject");
+    pdfioDictSetName(imagedict, "Subtype", "Image");
+    pdfioDictSetNumber(imagedict, "Width", (double)header.cupsWidth);
+    pdfioDictSetNumber(imagedict, "Height", (double)header.cupsHeight);
+    pdfioDictSetNumber(imagedict, "BitsPerComponent", (double)header.cupsBitsPerColor);
+    pdfioDictSetName(imagedict, "Filter", "FlateDecode");
+
+    invert          = false;
+    expected_colors = 0;
+
+    switch (header.cupsColorSpace)
+    {
+      case CUPS_CSPACE_K :
+          expected_colors = 1;
+          invert          = true;
+          pdfioDictSetName(imagedict, "ColorSpace", "DeviceGray");
+          break;
+
+      case CUPS_CSPACE_W :
+          expected_colors = 1;
+          pdfioDictSetName(imagedict, "ColorSpace", "DeviceGray");
+          break;
+
+      case CUPS_CSPACE_SW :
+          expected_colors = 1;
+          if ((csarray = pdfioArrayCreateColorFromStandard(pdf, 1, PDFIO_CS_SRGB)) == NULL)
+            goto error;
+
+          pdfioDictSetArray(imagedict, "ColorSpace", csarray);
+          break;
+
+      case CUPS_CSPACE_RGB :
+          expected_colors = 3;
+          pdfioDictSetName(imagedict, "ColorSpace", "DeviceRGB");
+          break;
+
+      case CUPS_CSPACE_SRGB :
+          expected_colors = 3;
+          if ((csarray = pdfioArrayCreateColorFromStandard(pdf, 3, PDFIO_CS_SRGB)) == NULL)
+            goto error;
+
+          pdfioDictSetArray(imagedict, "ColorSpace", csarray);
+          break;
+
+      case CUPS_CSPACE_ADOBERGB :
+          expected_colors = 3;
+          if ((csarray = pdfioArrayCreateColorFromStandard(pdf, 3, PDFIO_CS_ADOBE)) == NULL)
+            goto error;
+
+          pdfioDictSetArray(imagedict, "ColorSpace", csarray);
+          break;
+
+      case CUPS_CSPACE_CMYK :
+          expected_colors = 4;
+          pdfioDictSetName(imagedict, "ColorSpace", "DeviceCMYK");
+          break;
+
+      case CUPS_CSPACE_CIELab :
+          {
+            pdfio_dict_t  *labdict;	// Lab color space dictionary
+            pdfio_array_t *wp,		// D65 white point array
+                          *range;	// a*/b* range array
+
+            expected_colors = 3;
+
+            if ((csarray = pdfioArrayCreate(pdf)) == NULL || (labdict = pdfioDictCreate(pdf)) == NULL || (wp = pdfioArrayCreate(pdf)) == NULL || (range = pdfioArrayCreate(pdf)) == NULL)
+              goto error;
+
+            pdfioArrayAppendNumber(wp, 0.9505);
+            pdfioArrayAppendNumber(wp, 1.0);
+            pdfioArrayAppendNumber(wp, 1.0890);
+            pdfioDictSetArray(labdict, "WhitePoint", wp);
+
+            pdfioArrayAppendNumber(range, -128.0);
+            pdfioArrayAppendNumber(range, 127.0);
+            pdfioArrayAppendNumber(range, -128.0);
+            pdfioArrayAppendNumber(range, 127.0);
+            pdfioDictSetArray(labdict, "Range", range);
+
+            pdfioArrayAppendName(csarray, "Lab");
+            pdfioArrayAppendDict(csarray, labdict);
+            pdfioDictSetArray(imagedict, "ColorSpace", csarray);
+          }
+          break;
+
+      default :
+          prepare_log(p, true, "Input Document %d: Unsupported raster color space %u on page %u.", document, (unsigned)header.cupsColorSpace, page);
+          goto error;
+    }
+
+    if (header.cupsNumColors != expected_colors)
+    {
+      prepare_log(p, true, "Input Document %d: Invalid raster color count %u for color space %u on page %u.", document, header.cupsNumColors, (unsigned)header.cupsColorSpace, page);
+      goto error;
+    }
+
+    // Create the image object and stream raster scanlines into it...
+    if ((image = pdfioFileCreateObj(pdf, imagedict)) == NULL)
+    {
+      prepare_log(p, true, "Input Document %d: Unable to create image object.", document);
+      goto error;
+    }
+
+    if ((st = pdfioObjCreateStream(image, PDFIO_FILTER_FLATE)) == NULL)
+    {
+      prepare_log(p, true, "Input Document %d: Unable to create image stream.", document);
+      goto error;
+    }
+
+    for (y = 0; y < header.cupsHeight; y ++)
+    {
+      if (cupsRasterReadPixels(ras, line, header.cupsBytesPerLine) != header.cupsBytesPerLine)
+      {
+        prepare_log(p, true, "Input Document %d: Unable to read raster line %u of page %u.", document, y + 1, page);
+        goto error;
+      }
+
+      if (invert)
+      {
+        for (x = 0; x < header.cupsBytesPerLine; x ++)
+          line[x] ^= 0xff;
+      }
+
+      if (header.cupsBitsPerColor == 16 && swap16)
+      {
+        // PDF requires big-endian 16-bit samples; cupsRasterReadPixels returns host order...
+        unsigned char tmp;		// Temporary swap byte
+
+        for (x = 0; (x + 1) < header.cupsBytesPerLine; x += 2)
+        {
+          tmp         = line[x];
+          line[x]     = line[x + 1];
+          line[x + 1] = tmp;
+        }
+      }
+
+      if (!pdfioStreamWrite(st, line, header.cupsBytesPerLine))
+      {
+        prepare_log(p, true, "Input Document %d: Unable to write raster line %u of page %u.", document, y + 1, page);
+        goto error;
+      }
+    }
+
+    if (!pdfioStreamClose(st))
+    {
+      st = NULL;
+      prepare_log(p, true, "Input Document %d: Unable to close image stream for page %u.", document, page);
+      goto error;
+    }
+    st = NULL;
+
+    // Create the PDF page sized to the raster page dimensions in points...
+    media.x1 = 0.0;
+    media.y1 = 0.0;
+    media.x2 = 72.0 * header.cupsWidth / header.HWResolution[0];
+    media.y2 = 72.0 * header.cupsHeight / header.HWResolution[1];
+
+    if ((pagedict = pdfioDictCreate(pdf)) == NULL)
+    {
+      prepare_log(p, true, "Input Document %d: Unable to create page dictionary.", document);
+      goto error;
+    }
+
+    pdfioDictSetRect(pagedict, "MediaBox", &media);
+    pdfioDictSetRect(pagedict, "CropBox", &media);
+    pdfioPageDictAddImage(pagedict, "IM1", image);
+
+    if ((st = pdfioFileCreatePage(pdf, pagedict)) == NULL)
+    {
+      prepare_log(p, true, "Input Document %d: Unable to create page object.", document);
+      goto error;
+    }
+
+    // Draw the raster image, applying any PWG back-side flip/rotation transform...
+    xflip = header.cupsInteger[CUPS_RASTER_PWG_CrossFeedTransform] == 0xffffffffU;
+    yflip = header.cupsInteger[CUPS_RASTER_PWG_FeedTransform] == 0xffffffffU;
+
+    if (xflip && yflip)
+      pdfioStreamPrintf(st, "q %g 0 0 %g %g %g cm /IM1 Do Q\n", -media.x2, -media.y2, media.x2, media.y2);
+    else if (xflip)
+      pdfioStreamPrintf(st, "q %g 0 0 %g %g 0 cm /IM1 Do Q\n", -media.x2, media.y2, media.x2);
+    else if (yflip)
+      pdfioStreamPrintf(st, "q %g 0 0 %g 0 %g cm /IM1 Do Q\n", media.x2, -media.y2, media.y2);
+    else
+      pdfioContentDrawImage(st, "IM1", 0.0, 0.0, media.x2, media.y2);
+
+    if (!pdfioStreamClose(st))
+    {
+      st = NULL;
+      prepare_log(p, true, "Input Document %d: Unable to close page stream for page %u.", document, page);
+      goto error;
+    }
+    st = NULL;
+  }
+
+  // Check for raster header errors, sticky I/O errors, or empty raster files...
+  err = cupsRasterGetErrorString();
+  if (err && *err)
+  {
+    prepare_log(p, true, "Input Document %d: Unable to read page %u header - %s", document, page + 1, err);
+    goto error;
+  }
+
+  if (io.error)
+  {
+    prepare_log(p, true, "Input Document %d: Unable to read raster file '%s' - %s", document, d->filename, strerror(io.error));
+    goto error;
+  }
+
+  if (page == 0)
+  {
+    prepare_log(p, true, "Input Document %d: No pages in raster file.", document);
+    goto error;
+  }
+
+  // Close files and return success...
+  free(line);
+  cupsRasterClose(ras);
+  cupsFileClose(io.fp);
+
+  if (!pdfioFileClose(pdf))
+  {
+    unlink(d->tempfile);
+    d->tempfile[0] = '\0';
+    return (false);
+  }
+
+  d->pdf_filename = d->tempfile;
+
+  return (true);
+
+  // If we get here something bad happened...
+  error:
+
+  if (st)
+    pdfioStreamClose(st);
+
+  pdfioFileClose(pdf);
+
+  unlink(d->tempfile);
+  d->tempfile[0] = '\0';
+
+  free(line);
+  cupsRasterClose(ras);
+  cupsFileClose(io.fp);
+
   return (false);
 }
 
@@ -4422,6 +4767,50 @@ raster_write_line(
   (void)ctx;
 
   cupsRasterWritePixels(ras->ras, (unsigned char *)line, ras->out_length);
+}
+
+
+//
+// 'read_raster_cb()' - Read raster bytes from a `cups_file_t` stream.
+//
+
+static ssize_t				// O - Number of bytes read or `-1` on error
+read_raster_cb(void          *ctx,	// I - Raster input state
+               unsigned char *buffer,	// I - Read buffer
+               size_t        length)	// I - Number of bytes to read
+{
+  xform_raster_io_t	*io = (xform_raster_io_t *)ctx;
+					// Raster input state
+  ssize_t		bytes;		// Bytes read
+
+
+  if (io->error)
+  {
+    errno = io->error;
+    return (-1);
+  }
+
+  errno = 0;
+
+  if ((bytes = cupsFileRead(io->fp, (char *)buffer, length)) < 0)
+  {
+    if (errno != 0 && errno != EINTR && errno != EAGAIN)
+    {
+      io->error = errno;
+      return (-1);
+    }
+
+    return (cupsFileEOF(io->fp) ? 0 : -1);
+  }
+
+  if (bytes < (ssize_t)length && cupsFileEOF(io->fp) && errno != 0 && errno != EINTR && errno != EAGAIN)
+  {
+    // Preserve read or gzip decompression errors that occurred after partial data...
+    io->error = errno;
+    return (-1);
+  }
+
+  return (bytes);
 }
 
 

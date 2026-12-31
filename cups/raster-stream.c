@@ -718,12 +718,15 @@ cupsRasterReadHeader(
     cups_page_header_t *h)		// I - Pointer to header data
 {
   size_t	len;			// Length for read/swap
+  ssize_t	bytes;			// Bytes read
 
 
   DEBUG_printf("cupsRasterReadHeader(r=%p, h=%p), r->mode=%s", (void *)r, (void *)h, r ? cups_modes[r->mode] : "");
 
   if (r == NULL || r->mode != CUPS_RASTER_READ || !h)
     return (false);
+
+  _cupsRasterClearError();
 
   DEBUG_printf("1cupsRasterReadHeader: r->iocount=" CUPS_LLFMT, CUPS_LLCAST r->iocount);
 
@@ -742,8 +745,11 @@ cupsRasterReadHeader(
 	DEBUG_printf("2cupsRasterReadHeader: len=%d", (int)len);
 
         // Read it...
-	if (cups_raster_read(r, (unsigned char *)&(r->header), len) < (ssize_t)len)
+	if ((bytes = cups_raster_read(r, (unsigned char *)&(r->header), len)) < (ssize_t)len)
 	{
+	  if (bytes > 0)
+	    _cupsRasterAddError("Short page header (" CUPS_LLFMT " of " CUPS_LLFMT " bytes).", CUPS_LLCAST bytes, CUPS_LLCAST len);
+
 	  DEBUG_printf("2cupsRasterReadHeader: EOF, r->iocount=" CUPS_LLFMT, CUPS_LLCAST r->iocount);
 	  return (false);
 	}
@@ -791,8 +797,11 @@ cupsRasterReadHeader(
             4
           };
 
-	  if (cups_raster_read(r, appleheader, sizeof(appleheader)) < (ssize_t)sizeof(appleheader))
+	  if ((bytes = cups_raster_read(r, appleheader, sizeof(appleheader))) < (ssize_t)sizeof(appleheader))
 	  {
+	    if (bytes > 0)
+	      _cupsRasterAddError("Short Apple Raster page header (" CUPS_LLFMT " of " CUPS_LLFMT " bytes).", CUPS_LLCAST bytes, CUPS_LLCAST sizeof(appleheader));
+
 	    DEBUG_printf("2cupsRasterReadHeader: EOF, r->iocount=" CUPS_LLFMT, CUPS_LLCAST r->iocount);
 	    return (false);
 	  }
@@ -936,7 +945,7 @@ cupsRasterReadPixels(
 	ptr = r->pixels;
 
       // Read using a modified PackBits compression...
-      if (!cups_raster_read(r, &byte, 1))
+      if (cups_raster_read(r, &byte, 1) != 1)
       {
 	DEBUG_puts("1cupsRasterReadPixels: Read error, returning 0.");
 	return (0);
@@ -953,7 +962,7 @@ cupsRasterReadPixels(
       while (bytes > 0)
       {
         // Get a new repeat count...
-        if (!cups_raster_read(r, &byte, 1))
+        if (cups_raster_read(r, &byte, 1) != 1)
 	{
 	  DEBUG_puts("1cupsRasterReadPixels: Read error, returning 0.");
 	  return (0);
@@ -988,7 +997,7 @@ cupsRasterReadPixels(
           if (count > (unsigned)bytes)
 	    count = (unsigned)bytes;
 
-          if (!cups_raster_read(r, temp, count))
+          if (cups_raster_read(r, temp, count) != (ssize_t)count)
 	  {
 	    DEBUG_puts("1cupsRasterReadPixels: Read error, returning 0.");
 	    return (0);
@@ -1009,7 +1018,7 @@ cupsRasterReadPixels(
 
 	  bytes -= (ssize_t)count;
 
-          if (!cups_raster_read(r, temp, r->bpp))
+          if (cups_raster_read(r, temp, r->bpp) != (ssize_t)r->bpp)
 	  {
 	    DEBUG_puts("1cupsRasterReadPixels: Read error, returning 0.");
 	    return (0);
@@ -1497,7 +1506,10 @@ cups_raster_read(cups_raster_t *r,	// I - Raster stream
       rptr = malloc((size_t)count);
 
     if (!rptr)
-      return (0);
+    {
+      _cupsRasterAddError("Unable to allocate raster buffer: %s", strerror(errno));
+      return (-1);
+    }
 
     r->buffer  = rptr;
     r->bufptr  = rptr + offset;
@@ -1522,8 +1534,15 @@ cups_raster_read(cups_raster_t *r,	// I - Raster stream
 #endif // DEBUG
 
         remaining = (*r->iocb)(r->ctx, r->buffer, r->bufsize);
-	if (remaining <= 0)
-	  return (0);
+	if (remaining < 0)
+	{
+	  _cupsRasterAddError("I/O error");
+	  return (-1);
+	}
+	else if (remaining == 0)
+	{
+	  return (total);
+	}
 
 	r->bufptr = r->buffer;
 	r->bufend = r->buffer + remaining;
@@ -1537,8 +1556,15 @@ cups_raster_read(cups_raster_t *r,	// I - Raster stream
         // Read directly into "buf"...
 	count = (*r->iocb)(r->ctx, buf, (size_t)count);
 
-	if (count <= 0)
-	  return (0);
+	if (count < 0)
+	{
+	  _cupsRasterAddError("I/O error");
+	  return (-1);
+	}
+	else if (count == 0)
+	{
+	  return (total);
+	}
 
 #ifdef DEBUG
 	r->iostart += (size_t)count;
@@ -1704,7 +1730,10 @@ cups_raster_update(cups_raster_t *r)	// I - Raster stream
   DEBUG_printf("6cups_raster_update: bpp=%u", r->bpp);
 
   if (r->bpp > 30)
+  {
+    _cupsRasterAddError("Invalid bytes per pixel %u.", r->bpp);
     return (false);			// Something went wrong!
+  }
 
   // Set the number of remaining rows...
   if (r->header.cupsColorOrder == CUPS_ORDER_PLANAR)
