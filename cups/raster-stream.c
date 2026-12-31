@@ -364,16 +364,11 @@ cupsRasterInitHeader(
   h->HWResolution[0] = (unsigned)xdpi;
   h->HWResolution[1] = (unsigned)ydpi;
 
-  if ((long)media->width * xdpi / 2540 > _CUPS_MAX_WIDTH ||
-      (long)media->length * ydpi / 2540 > _CUPS_MAX_HEIGHT)
-  {
-    _cupsRasterAddError("Raster dimensions too large.");
-    DEBUG_puts("1cupsRasterInitHeader: Returning false.");
-    return (false);
-  }
-
-  h->cupsWidth  = (unsigned)((long)media->width * xdpi / 2540);
-  h->cupsHeight = (unsigned)((long)media->length * ydpi / 2540);
+  // Divide before multiplying so the intermediate values cannot overflow
+  // a 32-bit long (or int) at the maximum dimension and resolution above,
+  // without needing a 64-bit intermediate type...
+  h->cupsWidth  = (unsigned)(((media->width / 2540) * xdpi) + (((media->width % 2540) * xdpi) / 2540));
+  h->cupsHeight = (unsigned)(((media->length / 2540) * ydpi) + (((media->length % 2540) * ydpi) / 2540));
 
   if (h->cupsWidth > _CUPS_MAX_WIDTH || h->cupsHeight > _CUPS_MAX_HEIGHT)
   {
@@ -382,10 +377,10 @@ cupsRasterInitHeader(
     return (false);
   }
 
-  h->cupsInteger[CUPS_RASTER_PWG_ImageBoxBottom] = (unsigned)((long)ydpi * (media->length - media->bottom) / 2540);
-  h->cupsInteger[CUPS_RASTER_PWG_ImageBoxLeft]   = (unsigned)((long)xdpi * media->left / 2540);
-  h->cupsInteger[CUPS_RASTER_PWG_ImageBoxRight]  = (unsigned)((long)xdpi * (media->width - media->right) / 2540 - 1);
-  h->cupsInteger[CUPS_RASTER_PWG_ImageBoxTop]    = (unsigned)((long)ydpi * media->top / 2540 - 1);
+  h->cupsInteger[CUPS_RASTER_PWG_ImageBoxBottom] = (unsigned)((((media->length - media->bottom) / 2540) * ydpi) + ((((media->length - media->bottom) % 2540) * ydpi) / 2540));
+  h->cupsInteger[CUPS_RASTER_PWG_ImageBoxLeft]   = (unsigned)(((media->left / 2540) * xdpi) + (((media->left % 2540) * xdpi) / 2540));
+  h->cupsInteger[CUPS_RASTER_PWG_ImageBoxRight]  = (unsigned)((((media->width - media->right) / 2540) * xdpi) + ((((media->width - media->right) % 2540) * xdpi) / 2540) - 1);
+  h->cupsInteger[CUPS_RASTER_PWG_ImageBoxTop]    = (unsigned)(((media->top / 2540) * ydpi) + (((media->top % 2540) * ydpi) / 2540) - 1);
 
   // Colorspace and bytes per line...
   if (!strcmp(type, "adobe-rgb_8"))
