@@ -297,7 +297,7 @@ cupsCheckDestSupported(
       case IPP_TAG_NAMELANG :
           for (i = 0; i < attr->num_values; i ++)
           {
-            if (!strcmp(attr->values[i].string.text, value))
+            if (attr->values[i].string.text && !strcmp(attr->values[i].string.text, value))
               return (true);
           }
           break;

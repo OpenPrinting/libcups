@@ -3444,18 +3444,21 @@ cups_make_string(
 	  break;
 
       default :
-	  for (valptr = attr->values[i].string.text;
-	       *valptr && ptr < end;)
+	  if (attr->values[i].string.text)
 	  {
-	    if (strchr(" \t\n\\\'\"", *valptr))
+	    for (valptr = attr->values[i].string.text;
+	         *valptr && ptr < end;)
 	    {
-	      if (ptr >= (end - 1))
-	        break;
+	      if (strchr(" \t\n\\\'\"", *valptr))
+	      {
+	        if (ptr >= (end - 1))
+	          break;
 
-	      *ptr++ = '\\';
+	        *ptr++ = '\\';
+	      }
+
+	      *ptr++ = *valptr++;
 	    }
-
-	    *ptr++ = *valptr++;
 	  }
 
 	  *ptr = '\0';

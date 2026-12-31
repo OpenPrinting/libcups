@@ -1979,6 +1979,79 @@ test_file(const char *color)		// I - Media color or `NULL` for default
   ippFileDelete(file);
   ippDelete(attrs);
 
+  // Test that ippSetValueTag() normalizes count to 1 when converting to out-of-band...
+  {
+    static const char * const keywords[] = { "one", "two" };
+    ipp_t *tag_ipp = ippNew();
+    ipp_attribute_t *tag_attr = ippAddStrings(tag_ipp, IPP_TAG_JOB, IPP_TAG_KEYWORD, "test-keywords", 2, NULL, keywords);
+    char attr_str[64];
+
+    testBegin("ippSetValueTag(keyword -> no-value)");
+    if (ippSetValueTag(tag_ipp, &tag_attr, IPP_TAG_NOVALUE) &&
+        ippGetCount(tag_attr) == 1 &&
+        ippAttributeString(tag_attr, attr_str, sizeof(attr_str)) > 0 &&
+        !strcmp(attr_str, "no-value"))
+    {
+      testEnd(true);
+    }
+    else
+    {
+      testEndMessage(false, "count=%d str=\"%s\"", ippGetCount(tag_attr), attr_str);
+      status = 1;
+    }
+    ippDelete(tag_ipp);
+  }
+
+  // Test that ippReadIO() converting 1setOf keyword -> no-value produces count=1...
+  {
+    static const unsigned char raw_ipp[] = {
+      0x02, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x01,
+      0x02, // job-attributes-tag
+      0x44, 0x00, 0x0d, 't','e','s','t','-','k','e','y','w','o','r','d','s',
+      0x00, 0x01, 'a',
+      0x44, 0x00, 0x00, 0x00, 0x01, 'b',
+      0x13, 0x00, 0x00, 0x00, 0x00, // IPP_TAG_NOVALUE
+      0x03 // end-of-attributes-tag
+    };
+    int pfd[2];
+    char attr_str[64] = "";
+    ipp_t *read_ipp = ippNew();
+    ipp_attribute_t *read_attr = NULL;
+
+    testBegin("ippReadIO(1setOf keyword + no-value)");
+    if (pipe(pfd) == 0)
+    {
+      ssize_t w = write(pfd[1], raw_ipp, sizeof(raw_ipp));
+      close(pfd[1]);
+      if (w == (ssize_t)sizeof(raw_ipp))
+      {
+        while (ippReadFile(pfd[0], read_ipp) == IPP_STATE_ATTRIBUTE)
+          ;
+      }
+      close(pfd[0]);
+      read_attr = ippFindAttribute(read_ipp, "test-keywords", IPP_TAG_ZERO);
+      if (read_attr &&
+          ippGetValueTag(read_attr) == IPP_TAG_NOVALUE &&
+          ippGetCount(read_attr) == 1 &&
+          ippAttributeString(read_attr, attr_str, sizeof(attr_str)) > 0 &&
+          !strcmp(attr_str, "no-value"))
+      {
+        testEnd(true);
+      }
+      else
+      {
+        testEndMessage(false, "attr=%p count=%d str=\"%s\"", (void *)read_attr, read_attr ? (int)ippGetCount(read_attr) : -1, attr_str);
+        status = 1;
+      }
+    }
+    else
+    {
+      testEndMessage(false, "pipe failed");
+      status = 1;
+    }
+    ippDelete(read_ipp);
+  }
+
   return (status);
 }
 
