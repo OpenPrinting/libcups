@@ -5175,7 +5175,7 @@ ipp_read_io(void        *src,		// I - Data source
             }
 
 	    // Finally, reallocate the attribute array as needed...
-	    if ((value = ipp_set_value(ipp, &attr, attr->num_values)) == NULL)
+	    if ((value = ipp_set_value(ipp, &attr, (tag == IPP_TAG_NOVALUE && value_tag != tag) ? 0 : attr->num_values)) == NULL)
 	      goto rollback;
 	  }
 	  else if (tag == IPP_TAG_MEMBERNAME)
