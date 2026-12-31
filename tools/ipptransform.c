@@ -115,6 +115,12 @@ typedef struct xform_annot_s		// Annotation copy data
   double	scaling;		// Scaling factor for border widths
 } xform_annot_t;
 
+typedef struct xform_raster_io_s	// Raster input callback state
+{
+  cups_file_t	*fp;			// Input file
+  int		error;			// Sticky read/decompression error
+} xform_raster_io_t;
+
 typedef struct xform_raster_s xform_raster_t;
 					// Raster context
 
@@ -1255,7 +1261,7 @@ convert_raster(
     xform_document_t *d,		// I - Document
     int              document)		// I - Document number
 {
-  cups_file_t		*fp;		// Input raster file
+  xform_raster_io_t	io;		// Raster input callback state
   cups_raster_t		*ras;		// Raster stream
   cups_page_header_t	header;		// Page header
   pdfio_file_t		*pdf;		// Temporary PDF file
@@ -1282,16 +1288,17 @@ convert_raster(
 
 
   // Open the input raster file (supports both raw and gzip-compressed files)...
-  if ((fp = cupsFileOpen(d->filename, "r")) == NULL)
+  io.error = 0;
+  if ((io.fp = cupsFileOpen(d->filename, "r")) == NULL)
   {
     prepare_log(p, true, "Input Document %d: Unable to open '%s' - %s", document, d->filename, strerror(errno));
     return (false);
   }
 
-  if ((ras = cupsRasterOpenIO(read_raster_cb, fp, CUPS_RASTER_READ)) == NULL)
+  if ((ras = cupsRasterOpenIO(read_raster_cb, &io, CUPS_RASTER_READ)) == NULL)
   {
     prepare_log(p, true, "Input Document %d: Unable to open raster stream '%s' - %s", document, d->filename, cupsRasterGetErrorString());
-    cupsFileClose(fp);
+    cupsFileClose(io.fp);
     return (false);
   }
 
@@ -1299,7 +1306,7 @@ convert_raster(
   if ((pdf = pdfioFileCreateTemporary(d->tempfile, sizeof(d->tempfile), "1.7", &p->media, &p->media, pdfio_error_cb, p)) == NULL)
   {
     cupsRasterClose(ras);
-    cupsFileClose(fp);
+    cupsFileClose(io.fp);
     return (false);
   }
 
@@ -1545,11 +1552,17 @@ convert_raster(
     st = NULL;
   }
 
-  // Check for raster header errors or empty raster files...
+  // Check for raster header errors, sticky I/O errors, or empty raster files...
   err = cupsRasterGetErrorString();
   if (err && *err)
   {
     prepare_log(p, true, "Input Document %d: Unable to read page %u header - %s", document, page + 1, err);
+    goto error;
+  }
+
+  if (io.error)
+  {
+    prepare_log(p, true, "Input Document %d: Unable to read raster file '%s' - %s", document, d->filename, strerror(io.error));
     goto error;
   }
 
@@ -1562,7 +1575,7 @@ convert_raster(
   // Close files and return success...
   free(line);
   cupsRasterClose(ras);
-  cupsFileClose(fp);
+  cupsFileClose(io.fp);
 
   if (!pdfioFileClose(pdf))
   {
@@ -1588,7 +1601,7 @@ convert_raster(
 
   free(line);
   cupsRasterClose(ras);
-  cupsFileClose(fp);
+  cupsFileClose(io.fp);
 
   return (false);
 }
@@ -4762,21 +4775,42 @@ raster_write_line(
 //
 
 static ssize_t				// O - Number of bytes read or `-1` on error
-read_raster_cb(void          *ctx,	// I - File pointer
+read_raster_cb(void          *ctx,	// I - Raster input state
                unsigned char *buffer,	// I - Read buffer
                size_t        length)	// I - Number of bytes to read
 {
-  cups_file_t	*fp = (cups_file_t *)ctx;
-					// File pointer
-  ssize_t	bytes;			// Bytes read
+  xform_raster_io_t	*io = (xform_raster_io_t *)ctx;
+					// Raster input state
+  ssize_t		bytes;		// Bytes read
 
+
+  if (io->error)
+  {
+    errno = io->error;
+    return (-1);
+  }
 
   errno = 0;
 
-  if ((bytes = cupsFileRead(fp, (char *)buffer, length)) < 0 && cupsFileEOF(fp) && errno == 0)
-    return (0);
-  else
-    return (bytes);
+  if ((bytes = cupsFileRead(io->fp, (char *)buffer, length)) < 0)
+  {
+    if (errno != 0 && errno != EINTR && errno != EAGAIN)
+    {
+      io->error = errno;
+      return (-1);
+    }
+
+    return (cupsFileEOF(io->fp) ? 0 : -1);
+  }
+
+  if (bytes < (ssize_t)length && cupsFileEOF(io->fp) && errno != 0 && errno != EINTR && errno != EAGAIN)
+  {
+    // Preserve read or gzip decompression errors that occurred after partial data...
+    io->error = errno;
+    return (-1);
+  }
+
+  return (bytes);
 }
 
 

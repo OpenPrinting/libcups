@@ -784,6 +784,57 @@ do_raster_tests(cups_raster_mode_t mode)// O - Write mode
     }
   }
 
+  // Verify that an invalid pixel size (bpp > 30) sets an error string...
+  if (mode == CUPS_RASTER_WRITE_PWG)
+  {
+    unsigned char	bad_stream[4 + sizeof(cups_page_header_t)];
+					// Sync word + invalid page header
+    unsigned		sync = htonl(CUPS_RASTER_SYNC_PWG);
+					// PWG sync word
+    cups_page_header_t	bad_hdr;	// Invalid header with bpp > 30
+    test_ioctx_t	ioctx;		// In-memory stream context
+
+    memset(&bad_hdr, 0, sizeof(bad_hdr));
+    bad_hdr.cupsWidth        = htonl(64);
+    bad_hdr.cupsHeight       = htonl(64);
+    bad_hdr.HWResolution[0]  = htonl(300);
+    bad_hdr.HWResolution[1]  = htonl(300);
+    bad_hdr.cupsBitsPerColor = htonl(16);
+    bad_hdr.cupsBitsPerPixel = htonl(256);
+    bad_hdr.cupsBytesPerLine = htonl(64 * 32);
+    bad_hdr.cupsColorOrder   = htonl(CUPS_ORDER_CHUNKED);
+    bad_hdr.cupsColorSpace   = htonl(CUPS_CSPACE_SRGB);
+    bad_hdr.cupsNumColors    = htonl(16);
+
+    memcpy(bad_stream, &sync, 4);
+    memcpy(bad_stream + 4, &bad_hdr, sizeof(bad_hdr));
+
+    ioctx.buf = bad_stream;
+    ioctx.pos = 0;
+    ioctx.len = sizeof(bad_stream);
+
+    if ((r = cupsRasterOpenIO(io_error_read_cb, &ioctx, CUPS_RASTER_READ)) != NULL)
+    {
+      testBegin("cupsRasterReadHeader(bpp > 30)");
+      if (cupsRasterReadHeader(r, &header))
+      {
+        testEndMessage(false, "unexpectedly succeeded");
+        errors ++;
+      }
+      else if (cupsRasterGetErrorString() == NULL)
+      {
+        testEndMessage(false, "missing error string");
+        errors ++;
+      }
+      else
+      {
+        testEndMessage(true, "%s", cupsRasterGetErrorString());
+      }
+
+      cupsRasterClose(r);
+    }
+  }
+
   return (errors);
 }
 

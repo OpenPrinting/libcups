@@ -1730,7 +1730,10 @@ cups_raster_update(cups_raster_t *r)	// I - Raster stream
   DEBUG_printf("6cups_raster_update: bpp=%u", r->bpp);
 
   if (r->bpp > 30)
+  {
+    _cupsRasterAddError("Invalid bytes per pixel %u.", r->bpp);
     return (false);			// Something went wrong!
+  }
 
   // Set the number of remaining rows...
   if (r->header.cupsColorOrder == CUPS_ORDER_PLANAR)
