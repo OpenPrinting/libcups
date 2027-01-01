@@ -1244,7 +1244,7 @@ ippFileWriteAttributes(
 	  ret &= cupsFilePuts(file->fp, ippGetBoolean(attr, 0) ? " true" : " false");
 
 	  for (i = 1; i < count; i ++)
-	    ret &= cupsFilePuts(file->fp, ippGetBoolean(attr, 1) ? ",true" : ",false");
+	    ret &= cupsFilePuts(file->fp, ippGetBoolean(attr, i) ? ",true" : ",false");
 	  break;
 
       case IPP_TAG_RANGE :

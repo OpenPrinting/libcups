@@ -1740,6 +1740,11 @@ test_file(const char *color)		// I - Media color or `NULL` for default
   ipp_attribute_t *attr;		// Other attribute
   int		ivalue;			// Integer value
   const char	*svalue;		// String value
+  bool		written;		// Were the attributes written?
+  cups_file_t	*fp;			// Written file
+  char		line[1024] = "";	// Line from written file
+  static const bool bvalues[] = { true, false, true, true };
+					// Boolean values
 
 
   testBegin("ippNew()");
@@ -1975,6 +1980,62 @@ test_file(const char *color)		// I - Media color or `NULL` for default
     testEnd(false);
     status = 1;
   }
+
+  ippFileDelete(file);
+  ippDelete(attrs);
+
+  // Write a boolean attribute with more than two values...
+  attrs = ippNew();
+  ippAddBooleans(attrs, IPP_TAG_PRINTER, "test-booleans", sizeof(bvalues) / sizeof(bvalues[0]), bvalues);
+
+  file = ippFileNew(/*parent*/NULL, /*attr_cb*/NULL, /*error_cb*/NULL, /*cb_data*/NULL);
+
+  testBegin("ippFileWriteAttributes(1setOf boolean)");
+  if (!ippFileOpen(file, "testipp-write.test", "w"))
+  {
+    testEndMessage(false, "%s", cupsGetErrorString());
+    status = 1;
+  }
+  else
+  {
+    written = ippFileWriteAttributes(file, attrs, /*with_groups*/false);
+    ippFileClose(file);
+
+    if (!written)
+    {
+      testEndMessage(false, "%s", cupsGetErrorString());
+      status = 1;
+    }
+    else if ((fp = cupsFileOpen("testipp-write.test", "r")) == NULL)
+    {
+      testEndMessage(false, "%s", cupsGetErrorString());
+      status = 1;
+    }
+    else
+    {
+      while (cupsFileGets(fp, line, sizeof(line)))
+      {
+        if (strstr(line, "test-booleans"))
+          break;
+
+        line[0] = '\0';
+      }
+
+      cupsFileClose(fp);
+
+      if (strstr(line, "test-booleans true,false,true,true"))
+      {
+	testEnd(true);
+      }
+      else
+      {
+	testEndMessage(false, "got \"%s\", expected \"true,false,true,true\"", line);
+	status = 1;
+      }
+    }
+  }
+
+  unlink("testipp-write.test");
 
   ippFileDelete(file);
   ippDelete(attrs);
