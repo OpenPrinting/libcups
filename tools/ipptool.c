@@ -4574,7 +4574,7 @@ print_ippserver_attr(
 	cupsFilePuts(data->outfile, ippGetBoolean(attr, 0) ? " true" : " false");
 
 	for (i = 1; i < count; i ++)
-	  cupsFilePuts(data->outfile, ippGetBoolean(attr, 1) ? ",true" : ",false");
+	  cupsFilePuts(data->outfile, ippGetBoolean(attr, i) ? ",true" : ",false");
 	break;
 
     case IPP_TAG_RANGE :
