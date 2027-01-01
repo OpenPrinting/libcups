@@ -27,7 +27,10 @@
 // Constants...
 //
 
-#define _CUPS_JWT_MAX_SIGNATURE	2048	// Enough for 512-bit signature
+#define _CUPS_JWT_MAX_SIGNATURE	8192	// Enough for ML-DSA-87 signature
+#define _CUPS_JWT_MLDSA_MAX_PUB	2592	// Size of ML-DSA-87 public key
+#define _CUPS_JWT_MLDSA_MAX_DER	2624	// Enough for DER-encoded ML-DSA-87 public key
+#define _CUPS_JWT_MLDSA_SEED	32	// Size of ML-DSA private key seed
 
 
 //
@@ -62,7 +65,10 @@ static const char * const cups_jwa_strings[CUPS_JWA_MAX] =
   "RS512",				// RSASSA-PKCS1-v1_5 using SHA-512
   "ES256",				// ECDSA using P-256 and SHA-256
   "ES384",				// ECDSA using P-384 and SHA-384
-  "ES512"				// ECDSA using P-521 and SHA-512
+  "ES512",				// ECDSA using P-521 and SHA-512
+  "ML-DSA-44",				// ML-DSA-44
+  "ML-DSA-65",				// ML-DSA-65
+  "ML-DSA-87"				// ML-DSA-87
 };
 static const char * const cups_jwa_algorithms[CUPS_JWA_MAX] =
 {
@@ -75,7 +81,22 @@ static const char * const cups_jwa_algorithms[CUPS_JWA_MAX] =
   "sha2-512",
   "sha2-256",
   "sha2-384",
-  "sha2-512"
+  "sha2-512",
+  NULL,
+  NULL,
+  NULL
+};
+static const size_t cups_mldsa_pubsizes[] =
+{					// Sizes of ML-DSA public keys
+  1312,
+  1952,
+  2592
+};
+static const size_t cups_mldsa_sigsizes[] =
+{					// Sizes of ML-DSA signatures
+  2420,
+  3309,
+  4627
 };
 
 
@@ -87,7 +108,9 @@ static cups_json_t *copy_x5c(cups_json_t *x5c);
 static cups_json_t *decode_json64(const char *b64, const char **b64ptr, char **data);
 static char	*encode_base64(const char *s, size_t slen, char *buffer, size_t bufsize);
 static cups_json_t *find_key(cups_json_t *jwk, cups_jwa_t sigalg, const char *kid);
+static bool	generate_mldsa(cups_jwa_t alg, unsigned char *seed, unsigned char *pub);
 static inline size_t get_base64_size(size_t len) { return (4 * (len + 2) / 3 + 1); }
+static bool	get_mldsa_value(cups_json_t *jwk, cups_jwa_t alg, const char *key, unsigned char *value, size_t valuesize);
 #ifdef HAVE_OPENSSL
 static BIGNUM	*make_bignum(cups_json_t *jwk, const char *key);
 static void	make_bnstring(const BIGNUM *bn, char *buffer, size_t bufsize);
@@ -99,8 +122,12 @@ static void	make_datstring(gnutls_datum_t *d, char *buffer, size_t bufsize);
 static gnutls_privkey_t make_private_key(cups_json_t *jwk);
 static gnutls_pubkey_t make_public_key(cups_json_t *jwk);
 #endif // HAVE_OPENSSL
+static size_t	make_mldsa_private_der(cups_jwa_t alg, const unsigned char *seed, unsigned char *der);
+static size_t	make_mldsa_public_der(cups_jwa_t alg, const unsigned char *pub, unsigned char *der);
 static bool	make_signature(cups_jwt_t *jwt, cups_jwa_t alg, cups_json_t *jwk, unsigned char *signature, size_t *sigsize, const char **sigkid, cups_json_t **sigx5c);
 static char	*make_string(cups_jwt_t *jwt, bool with_signature);
+static bool	sign_mldsa(cups_jwa_t alg, cups_json_t *jwk, const char *text, size_t text_len, unsigned char *signature, size_t *sigsize);
+static bool	verify_mldsa(cups_jwa_t alg, cups_json_t *jwk, const char *text, size_t text_len, const unsigned char *signature, size_t sigsize);
 
 
 //
@@ -526,6 +553,17 @@ cupsJWTHasValidSignature(
 
         // Free memory
 	free(text);
+        break;
+
+    case CUPS_JWA_ML_DSA_44 :
+    case CUPS_JWA_ML_DSA_65 :
+    case CUPS_JWA_ML_DSA_87 :
+        // ML-DSA signs the message directly, without a separate hash...
+        if ((text = make_string(jwt, false)) != NULL)
+        {
+	  ret = verify_mldsa(jwt->sigalg, find_key(jwk, jwt->sigalg, jwt->sigkid), text, strlen(text), jwt->signature, jwt->sigsize);
+	  free(text);
+	}
         break;
 
     default :
@@ -1016,6 +1054,9 @@ cupsJWTLoadCredentials(
 // *must not* be provided to clients - instead, call @link cupsJWTMakePublicKey@
 // to produce a public key subset suitable for verification and decryption.
 //
+// The ML-DSA algorithms depend on the TLS library that is used - `NULL` is
+// returned if the library does not support them.
+//
 
 cups_json_t *				// O - Private JSON Web Key or `NULL` on error
 cupsJWTMakePrivateKey(cups_jwa_t alg)	// I - Signing/encryption algorithm
@@ -1026,7 +1067,7 @@ cupsJWTMakePrivateKey(cups_jwa_t alg)	// I - Signing/encryption algorithm
   const char	*kty;			// Key type
 
 
-  if (alg < CUPS_JWA_HS256 || alg > CUPS_JWA_ES512)
+  if (alg < CUPS_JWA_HS256 || alg >= CUPS_JWA_MAX)
     return (NULL);
 
   jwk = cupsJSONNew(NULL, NULL, CUPS_JTYPE_OBJECT);
@@ -1120,6 +1161,35 @@ cupsJWTMakePrivateKey(cups_jwa_t alg)	// I - Signing/encryption algorithm
     node = cupsJSONNewString(jwk, node, dq);
     node = cupsJSONNewKey(jwk, node, "qi");
     node = cupsJSONNewString(jwk, node, qi);
+  }
+  else if (alg >= CUPS_JWA_ML_DSA_44 && alg <= CUPS_JWA_ML_DSA_87)
+  {
+    // ML-DSA key (RFC 9964)
+    unsigned char seed[_CUPS_JWT_MLDSA_SEED],
+					// Private key seed
+		pub[_CUPS_JWT_MLDSA_MAX_PUB];
+					// Public key
+    size_t	pubsize = cups_mldsa_pubsizes[alg - CUPS_JWA_ML_DSA_44];
+					// Size of public key
+    char	priv_base64[64],	// Base64URL-encoded seed
+		pub_base64[3500];	// Base64URL-encoded public key
+
+    if (!generate_mldsa(alg, seed, pub))
+    {
+      cupsJSONDelete(jwk);
+      return (NULL);
+    }
+
+    httpEncode64(priv_base64, sizeof(priv_base64), (char *)seed, sizeof(seed), true);
+    httpEncode64(pub_base64, sizeof(pub_base64), (char *)pub, pubsize, true);
+
+    node = cupsJSONNewString(jwk, node, kty = "AKP");
+    node = cupsJSONNewKey(jwk, node, "alg");
+    node = cupsJSONNewString(jwk, node, cups_jwa_strings[alg]);
+    node = cupsJSONNewKey(jwk, node, "pub");
+    node = cupsJSONNewString(jwk, node, pub_base64);
+    node = cupsJSONNewKey(jwk, node, "priv");
+    node = cupsJSONNewString(jwk, node, priv_base64);
   }
   else
   {
@@ -1252,6 +1322,24 @@ cupsJWTMakePublicKey(cups_json_t *jwk)	// I - Private JSON Web Key
     node   = cupsJSONNewString(pubjwt, node, x);
     node   = cupsJSONNewKey(pubjwt, node, "y");
     node   = cupsJSONNewString(pubjwt, node, y);
+  }
+  else if (!strcmp(kty, "AKP"))
+  {
+    // Algorithm key pair (ML-DSA) private key
+    const char	*alg = cupsJSONGetString(cupsJSONFind(jwk, "alg"));
+    const char	*pub = cupsJSONGetString(cupsJSONFind(jwk, "pub"));
+
+    // Both values are required...
+    if (!alg || !pub)
+      return (NULL);
+
+    pubjwt = cupsJSONNew(NULL, NULL, CUPS_JTYPE_OBJECT);
+    node   = cupsJSONNewKey(pubjwt, NULL, "kty");
+    node   = cupsJSONNewString(pubjwt, node, "AKP");
+    node   = cupsJSONNewKey(pubjwt, node, "alg");
+    node   = cupsJSONNewString(pubjwt, node, alg);
+    node   = cupsJSONNewKey(pubjwt, node, "pub");
+    node   = cupsJSONNewString(pubjwt, node, pub);
   }
 
   if (pubjwt && kid)
@@ -1654,7 +1742,8 @@ find_key(cups_json_t *jwk,		// I - Key set
 		count;			// Number of keys
     cups_json_t	*current;		// Current key
     const char	*curkid,		// Current key ID
-		*curkty;		// Current key type
+		*curkty,		// Current key type
+		*curalg;		// Current key algorithm
 
     count = cupsJSONGetCount(keys);
 
@@ -1681,8 +1770,9 @@ find_key(cups_json_t *jwk,		// I - Key set
       {
         current = cupsJSONGetChild(keys, i);
         curkty  = cupsJSONGetString(cupsJSONFind(current, "kty"));
+        curalg  = cupsJSONGetString(cupsJSONFind(current, "alg"));
 
-        if (((!curkty || !strcmp(curkty, "oct")) && alg >= CUPS_JWA_HS256 && alg <= CUPS_JWA_HS512) || (curkty && !strcmp(curkty, "RSA") && alg >= CUPS_JWA_RS256 && alg <= CUPS_JWA_RS512) || (curkty && !strcmp(curkty, "EC") && alg >= CUPS_JWA_ES256 && alg <= CUPS_JWA_ES512))
+        if (((!curkty || !strcmp(curkty, "oct")) && alg >= CUPS_JWA_HS256 && alg <= CUPS_JWA_HS512) || (curkty && !strcmp(curkty, "RSA") && alg >= CUPS_JWA_RS256 && alg <= CUPS_JWA_RS512) || (curkty && !strcmp(curkty, "EC") && alg >= CUPS_JWA_ES256 && alg <= CUPS_JWA_ES512) || (curkty && !strcmp(curkty, "AKP") && curalg && !strcmp(curalg, cups_jwa_strings[alg])))
         {
           DEBUG_printf("4make_signature: Found compatible key \"%s\" at %p.", cupsJSONGetString(cupsJSONFind(current, "kid")), (void *)current);
           jwk = current;
@@ -1693,6 +1783,138 @@ find_key(cups_json_t *jwk,		// I - Key set
   }
 
   return (jwk);
+}
+
+
+//
+// 'generate_mldsa()' - Generate an ML-DSA key pair.
+//
+
+static bool				// O - `true` on success, `false` on failure
+generate_mldsa(
+    cups_jwa_t    alg,			// I - Algorithm
+    unsigned char *seed,		// I - Buffer for private key seed
+    unsigned char *pub)			// I - Buffer for public key
+{
+  bool		ret = false;		// Return value
+  size_t	pubsize = cups_mldsa_pubsizes[alg - CUPS_JWA_ML_DSA_44];
+					// Size of public key
+  unsigned char	der[_CUPS_JWT_MLDSA_MAX_DER];
+					// DER-encoded private key
+  size_t	derlen;			// Length of DER-encoded private key
+#ifdef HAVE_OPENSSL
+  const unsigned char *derptr = der;	// Pointer into DER-encoded private key
+  EVP_PKEY	*key;			// Key pair
+  unsigned char	*spki = NULL;		// DER-encoded public key
+  int		spkilen;		// Length of DER-encoded public key
+
+
+  // Generate a random seed...
+  if (RAND_bytes(seed, _CUPS_JWT_MLDSA_SEED) != 1)
+  {
+    _cupsSetError(IPP_STATUS_ERROR_INTERNAL, "Unable to generate random key.", false);
+    return (false);
+  }
+
+  // Derive the public key, which is at the end of the DER encoding...
+  derlen = make_mldsa_private_der(alg, seed, der);
+
+  if ((key = d2i_AutoPrivateKey(/*a*/NULL, &derptr, (long)derlen)) != NULL)
+  {
+    if ((spkilen = i2d_PUBKEY(key, &spki)) > (int)pubsize)
+    {
+      memcpy(pub, spki + spkilen - pubsize, pubsize);
+      ret = true;
+    }
+
+    OPENSSL_free(spki);
+    EVP_PKEY_free(key);
+  }
+
+#else // HAVE_GNUTLS
+  gnutls_privkey_t key;			// Private key
+  gnutls_pubkey_t pubkey;		// Public key
+  gnutls_datum_t dat_key,		// DER-encoded private key
+		dat_pub;		// DER-encoded public key
+
+
+  // Generate a random seed...
+  if (gnutls_rnd(GNUTLS_RND_KEY, seed, _CUPS_JWT_MLDSA_SEED))
+  {
+    _cupsSetError(IPP_STATUS_ERROR_INTERNAL, "Unable to generate random key.", false);
+    return (false);
+  }
+
+  // Derive the public key, which is at the end of the DER encoding...
+  derlen       = make_mldsa_private_der(alg, seed, der);
+  dat_key.data = der;
+  dat_key.size = (unsigned)derlen;
+
+  if (!gnutls_privkey_init(&key))
+  {
+    if (!gnutls_pubkey_init(&pubkey))
+    {
+      if (!gnutls_privkey_import_x509_raw(key, &dat_key, GNUTLS_X509_FMT_DER, /*password*/NULL, /*flags*/0) && !gnutls_pubkey_import_privkey(pubkey, key, /*usage*/0, /*flags*/0) && !gnutls_pubkey_export2(pubkey, GNUTLS_X509_FMT_DER, &dat_pub))
+      {
+        if (dat_pub.size > pubsize)
+        {
+          memcpy(pub, dat_pub.data + dat_pub.size - pubsize, pubsize);
+          ret = true;
+        }
+
+        gnutls_free(dat_pub.data);
+      }
+
+      gnutls_pubkey_deinit(pubkey);
+    }
+
+    gnutls_privkey_deinit(key);
+  }
+#endif // HAVE_OPENSSL
+
+  if (!ret)
+    _cupsSetError(IPP_STATUS_ERROR_INTERNAL, "ML-DSA is not supported by the TLS library.", false);
+
+  return (ret);
+}
+
+
+//
+// 'get_mldsa_value()' - Get the decoded value of an ML-DSA key parameter.
+//
+// The key type, algorithm, and size of the value must all match.
+//
+
+static bool				// O - `true` if valid, `false` otherwise
+get_mldsa_value(
+    cups_json_t   *jwk,			// I - JSON web key
+    cups_jwa_t    alg,			// I - Algorithm
+    const char    *key,			// I - Object key
+    unsigned char *value,		// I - Value buffer
+    size_t        valuesize)		// I - Required size of value
+{
+  const char	*kty,			// Key type
+		*keyalg,		// Key algorithm
+		*b64,			// Base64URL-encoded value
+		*b64end;		// End of Base64URL-encoded value
+  unsigned char	temp[_CUPS_JWT_MLDSA_MAX_PUB + 4];
+					// Decoded value (with room to detect long values)
+  size_t	templen = sizeof(temp);	// Length of decoded value
+
+
+  kty    = cupsJSONGetString(cupsJSONFind(jwk, "kty"));
+  keyalg = cupsJSONGetString(cupsJSONFind(jwk, "alg"));
+  b64    = cupsJSONGetString(cupsJSONFind(jwk, key));
+
+  if (!kty || strcmp(kty, "AKP") || !keyalg || strcmp(keyalg, cups_jwa_strings[alg]) || !b64)
+    return (false);
+
+  if (!httpDecode64((char *)temp, &templen, b64, &b64end) || (b64end && *b64end) || templen != valuesize)
+    return (false);
+
+  memcpy(value, temp, valuesize);
+
+  return (true);
 }
 
 
@@ -2117,6 +2339,75 @@ make_public_key(cups_json_t *jwk)	// I - JSON web key
 
 
 //
+// 'make_mldsa_private_der()' - Make a DER-encoded (PKCS #8) ML-DSA private key.
+//
+// JSON web keys only contain the seed, so this uses the seed-only form of the
+// private key from RFC 9881.
+//
+
+static size_t				// O - Length of DER-encoded key
+make_mldsa_private_der(
+    cups_jwa_t          alg,		// I - Algorithm
+    const unsigned char *seed,		// I - Private key seed
+    unsigned char       *der)		// I - DER buffer
+{
+  static const unsigned char prefix[] =	// DER data before the seed
+  {
+    0x30, 0x34,				// SEQUENCE
+    0x02, 0x01, 0x00,			//   INTEGER version
+    0x30, 0x0b,				//   SEQUENCE
+    0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x11,
+					//     OID id-ml-dsa-44
+    0x04, 0x22,				//   OCTET STRING
+    0x80, 0x20				//     [0] seed
+  };
+
+
+  memcpy(der, prefix, sizeof(prefix));
+  der[17] += (unsigned char)(alg - CUPS_JWA_ML_DSA_44);
+  memcpy(der + sizeof(prefix), seed, _CUPS_JWT_MLDSA_SEED);
+
+  return (sizeof(prefix) + _CUPS_JWT_MLDSA_SEED);
+}
+
+
+//
+// 'make_mldsa_public_der()' - Make a DER-encoded (SubjectPublicKeyInfo) ML-DSA public key.
+//
+
+static size_t				// O - Length of DER-encoded key
+make_mldsa_public_der(
+    cups_jwa_t          alg,		// I - Algorithm
+    const unsigned char *pub,		// I - Public key
+    unsigned char       *der)		// I - DER buffer
+{
+  size_t	pubsize = cups_mldsa_pubsizes[alg - CUPS_JWA_ML_DSA_44];
+					// Size of public key
+  size_t	seqlen = pubsize + 18,	// Length of SEQUENCE
+		bitlen = pubsize + 1;	// Length of BIT STRING
+  static const unsigned char prefix[] =	// DER data before the public key
+  {
+    0x30, 0x82, 0x00, 0x00,		// SEQUENCE
+    0x30, 0x0b,				//   SEQUENCE
+    0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x11,
+					//     OID id-ml-dsa-44
+    0x03, 0x82, 0x00, 0x00, 0x00	//   BIT STRING
+  };
+
+
+  memcpy(der, prefix, sizeof(prefix));
+  der[2]  = (unsigned char)(seqlen >> 8);
+  der[3]  = (unsigned char)(seqlen & 255);
+  der[16] += (unsigned char)(alg - CUPS_JWA_ML_DSA_44);
+  der[19] = (unsigned char)(bitlen >> 8);
+  der[20] = (unsigned char)(bitlen & 255);
+  memcpy(der + sizeof(prefix), pub, pubsize);
+
+  return (sizeof(prefix) + pubsize);
+}
+
+
+//
 // 'make_signature()' - Make a signature.
 //
 
@@ -2304,6 +2595,13 @@ make_signature(cups_jwt_t    *jwt,	// I  - JWT
     }
 #endif // HAVE_OPENSSL
   }
+  else if (alg >= CUPS_JWA_ML_DSA_44 && alg <= CUPS_JWA_ML_DSA_87)
+  {
+    // ML-DSA-44/65/87
+    DEBUG_puts("4make_signature: ML-DSA signature");
+
+    ret = sign_mldsa(alg, jwk, text, text_len, signature, sigsize);
+  }
 
   done:
 
@@ -2379,4 +2677,145 @@ make_string(cups_jwt_t *jwt,		// I - JWT object
   }
 
   return (s);
+}
+
+
+//
+// 'sign_mldsa()' - Sign text using ML-DSA.
+//
+
+static bool				// O  - `true` on success, `false` on failure
+sign_mldsa(cups_jwa_t    alg,		// I  - Algorithm
+           cups_json_t   *jwk,		// I  - JSON web key
+           const char    *text,		// I  - Text to sign
+           size_t        text_len,	// I  - Length of text
+           unsigned char *signature,	// I  - Signature buffer
+           size_t        *sigsize)	// IO - Signature size
+{
+  bool		ret = false;		// Return value
+  unsigned char	seed[_CUPS_JWT_MLDSA_SEED],
+					// Private key seed
+		der[_CUPS_JWT_MLDSA_MAX_DER];
+					// DER-encoded private key
+  size_t	derlen;			// Length of DER-encoded private key
+
+
+  // Load the private key...
+  if (!get_mldsa_value(jwk, alg, "priv", seed, sizeof(seed)))
+    return (false);
+
+  derlen = make_mldsa_private_der(alg, seed, der);
+
+#ifdef HAVE_OPENSSL
+  const unsigned char *derptr = der;	// Pointer into DER-encoded private key
+  EVP_PKEY	*key;			// Private key
+  EVP_MD_CTX	*ctx;			// Signing context
+
+  if ((key = d2i_AutoPrivateKey(/*a*/NULL, &derptr, (long)derlen)) != NULL)
+  {
+    if ((ctx = EVP_MD_CTX_new()) != NULL)
+    {
+      ret = EVP_DigestSignInit(ctx, /*pctx*/NULL, /*type*/NULL, /*e*/NULL, key) == 1 && EVP_DigestSign(ctx, signature, sigsize, (const unsigned char *)text, text_len) == 1;
+
+      EVP_MD_CTX_free(ctx);
+    }
+
+    EVP_PKEY_free(key);
+  }
+
+#else // HAVE_GNUTLS
+  gnutls_privkey_t key;			// Private key
+  gnutls_datum_t dat_key,		// DER-encoded private key
+		dat_text,		// Text datum
+		dat_sig = { NULL, 0 };	// Signature datum
+
+  dat_key.data  = der;
+  dat_key.size  = (unsigned)derlen;
+  dat_text.data = (unsigned char *)text;
+  dat_text.size = (unsigned)text_len;
+
+  if (!gnutls_privkey_init(&key))
+  {
+    if (!gnutls_privkey_import_x509_raw(key, &dat_key, GNUTLS_X509_FMT_DER, /*password*/NULL, /*flags*/0) && !gnutls_privkey_sign_data2(key, gnutls_sign_get_id(cups_jwa_strings[alg]), /*flags*/0, &dat_text, &dat_sig) && dat_sig.size <= *sigsize)
+    {
+      memcpy(signature, dat_sig.data, dat_sig.size);
+      *sigsize = dat_sig.size;
+      ret      = true;
+    }
+
+    gnutls_free(dat_sig.data);
+    gnutls_privkey_deinit(key);
+  }
+#endif // HAVE_OPENSSL
+
+  return (ret && *sigsize == cups_mldsa_sigsizes[alg - CUPS_JWA_ML_DSA_44]);
+}
+
+
+//
+// 'verify_mldsa()' - Verify an ML-DSA signature.
+//
+
+static bool				// O - `true` if valid, `false` otherwise
+verify_mldsa(
+    cups_jwa_t          alg,		// I - Algorithm
+    cups_json_t         *jwk,		// I - JSON web key
+    const char          *text,		// I - Signed text
+    size_t              text_len,	// I - Length of text
+    const unsigned char *signature,	// I - Signature
+    size_t              sigsize)	// I - Size of signature
+{
+  bool		ret = false;		// Return value
+  unsigned char	pub[_CUPS_JWT_MLDSA_MAX_PUB],
+					// Public key
+		der[_CUPS_JWT_MLDSA_MAX_DER];
+					// DER-encoded public key
+  size_t	derlen;			// Length of DER-encoded public key
+
+
+  // Check the signature size and load the public key...
+  if (sigsize != cups_mldsa_sigsizes[alg - CUPS_JWA_ML_DSA_44] || !get_mldsa_value(jwk, alg, "pub", pub, cups_mldsa_pubsizes[alg - CUPS_JWA_ML_DSA_44]))
+    return (false);
+
+  derlen = make_mldsa_public_der(alg, pub, der);
+
+#ifdef HAVE_OPENSSL
+  const unsigned char *derptr = der;	// Pointer into DER-encoded public key
+  EVP_PKEY	*key;			// Public key
+  EVP_MD_CTX	*ctx;			// Verification context
+
+  if ((key = d2i_PUBKEY(/*a*/NULL, &derptr, (long)derlen)) != NULL)
+  {
+    if ((ctx = EVP_MD_CTX_new()) != NULL)
+    {
+      ret = EVP_DigestVerifyInit(ctx, /*pctx*/NULL, /*type*/NULL, /*e*/NULL, key) == 1 && EVP_DigestVerify(ctx, signature, sigsize, (const unsigned char *)text, text_len) == 1;
+
+      EVP_MD_CTX_free(ctx);
+    }
+
+    EVP_PKEY_free(key);
+  }
+
+#else // HAVE_GNUTLS
+  gnutls_pubkey_t key;			// Public key
+  gnutls_datum_t dat_key,		// DER-encoded public key
+		dat_text,		// Text datum
+		dat_sig;		// Signature datum
+
+  dat_key.data  = der;
+  dat_key.size  = (unsigned)derlen;
+  dat_text.data = (unsigned char *)text;
+  dat_text.size = (unsigned)text_len;
+  dat_sig.data  = (unsigned char *)signature;
+  dat_sig.size  = (unsigned)sigsize;
+
+  if (!gnutls_pubkey_init(&key))
+  {
+    ret = !gnutls_pubkey_import(key, &dat_key, GNUTLS_X509_FMT_DER) && !gnutls_pubkey_verify_data2(key, gnutls_sign_get_id(cups_jwa_strings[alg]), /*flags*/0, &dat_text, &dat_sig);
+
+    gnutls_pubkey_deinit(key);
+  }
+#endif // HAVE_OPENSSL
+
+  return (ret);
 }
