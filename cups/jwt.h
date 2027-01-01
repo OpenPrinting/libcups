@@ -45,6 +45,9 @@ typedef enum cups_jwa_e			// JSON Web Algorithms
   CUPS_JWA_ES256,				// ECDSA using P-256 and SHA-256
   CUPS_JWA_ES384,				// ECDSA using P-384 and SHA-384
   CUPS_JWA_ES512,				// ECDSA using P-521 and SHA-512
+  CUPS_JWA_ML_DSA_44,			// ML-DSA-44 @since CUPS 3.1@
+  CUPS_JWA_ML_DSA_65,			// ML-DSA-65 @since CUPS 3.1@
+  CUPS_JWA_ML_DSA_87,			// ML-DSA-87 @since CUPS 3.1@
   CUPS_JWA_MAX					// @private@ Maximum JWA value
 } cups_jwa_t;
 

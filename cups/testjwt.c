@@ -98,6 +98,109 @@ main(int  argc,				// I - Number of command-line arguments
             "}"
       }*/
     };
+    static const char * const mldsa_jwt =
+					// ML-DSA-44 JWT signed with the RFC 9964 example key
+            "eyJhbGciOiJNTC1EU0EtNDQiLCJraWQiOiJUNHhsNzBTN01UNlplcTZyOVY5ZlBK"
+            "R1ZuNzZ3Zm5YSjIxLWd5bzBHdTZvIn0.eyJpc3MiOiJqb2UiLCJleHAiOjEzMDA4"
+            "MTkzODAsImh0dHA6Ly9leGFtcGxlLmNvbS9pc19yb290Ijp0cnVlfQ.sBib-SyHT"
+            "3sAJCGVZiO3KwYGxvK52JgxeZl3jYtZDLKECnG3efH447VNZuY89VmU3VFvs_mK8"
+            "FytfAf3njoS1vWMpgz6Eea5ZcH1g4QtxrrPAa7UFMAQsOShYgKKPsMY1I3OpZ5vn"
+            "jbw1itLUxXC4DNHN6beM-yMY0umzXHe8WhP64a_oodomwt3rE4IC8B2Kga5VCpB-"
+            "9pH7WabFzyUaXN0HUociV4kUFc1CcF0TiZwggGuoJZ8CpaR2eOpFmsxJFQh5FKh3"
+            "jYYaX_9Lex_MKDqDFPZc-KMBB9d_QNjW3DbR0QLjH-yKA3_R6U5q9bz2rwEB51X3"
+            "emwy1H-m8-pBB470qWGH241YF6LJG1z4NORRbmWuSYJMkrIR_TB6VH6qgcMJ9fMH"
+            "aQ03p_h-ZnFIGc3QQZ6V_bV2sQ5Tlef7TtR5QzIsgYA70iRCwpCpdnG0XCeIJAOn"
+            "47zLWPWjlxMfIRpvnHtVFLOwnNbdJervbiVM7jFvVG5Mfle3ZJI9aqvJhhSZGwAt"
+            "MBjsFybnwQQfGiQ8uFpCub95nxIaM8vPfCzUFmRpiIqKAHxwe1N7qwR1E5oKj_k_"
+            "wKsmWck3fFKCKGZhfZQOh5lhc7pt-66dlhyN2P9KyqAliAWnbLGyQbMWbpkjJ8J4"
+            "4f9llln7d0hOyKnJt6GRHb2Pn1aUZd1p9YYrIVT1Lv9POigQAHrhJ6iudmF3l6_e"
+            "kF6lC3OTRB-AVNeU4nPZFzp1Ys_MvSxTZiLveuBgomoxLPA1PWJdiKV_TCRnmPSQ"
+            "cfSeivNX5jARb5SIq4SEkax908_QELp1EZy31m-aXlQR-KQpc7stFb4f49elQjfX"
+            "6WB4UbvghdYrWrwxdbhI9iAulCIaFbGbUZoF5Pz7uLWRpCXjtmoK5Xx1_GKLqb75"
+            "kv9GWHBjK3iKMwmc3YujQQa-prJgh77H1M7TVl_iGmyP-6833EfPYeHbRl9ecyfW"
+            "xbdw_U9J8DPeCo3LLqhMRCLQByv4ptURtREUzrXpbCidx12tSVBIrYC--JR_Dk5N"
+            "FcIK8W1i7ynSkWqNryU96U6RPul2iFJw7GZlTyXCjlp78VffcK82SLEbbHtnZXq4"
+            "JLoyAG_CdzADmZVWCnFqgd_G6TQ8mdsg66XpEzMZB5JyV1y9f0RPmsFsBpmCIPrz"
+            "1Jkql8j0Gg79Ue0nQ8rE25IGjsEtBIXVxHRYep-Eh-TDRiksqodkx4NFm3tSL2F1"
+            "yUV6N4V4d1k0Lny7cem0oJ5VbLCq4TZsJLiShgn3WrYVzuK_9uWmddyWtWqB8ds8"
+            "0rvUT-xBGNMJNR-BrkT-IOEnmyij6xWLk-LyY8WIeesKdBr1_VA_TZ9SuQHIaeVT"
+            "a7R30O7fF4O8kgmplgi8a0oSTLfDwx_L8sC0Oirxt8MU4B6USns-6_yzMy4CdqCS"
+            "P7Rn3NwfVrFYhR_RYX9EBebtzCu8Yl3jAxFEO1GJvmZ2R_oHFB6mSEu0J7TO4jdj"
+            "6dxyc4uTGAxMXE6b6-JJ_89v3oC4ytemazmp-0mXi-2dQiVVrMMphkdsC6ygh7Ik"
+            "XfOtJDxJ1Ns2aa9ui6IMOdgreJA17ygQa25hfukkvjtr5Rs9qr8H_TvcRXuMTg3D"
+            "0MDJffevbOX9lfVyx3GyJDemUmvLFfYVEHlHY3VhSd5bHxJozsJUY_MODyl9zjdO"
+            "Vb_GJ3KsJRNb-IvjJkG5OSmte_LN7wIrp_ZvQ3fZygttflCLgterbW7-Nb7dFgN7"
+            "Y8eEZq2fQYNJJ2s8D-KOXQbNARVH49qCZ-0stSW504mdI5_UWgc8Ir1fQHqR3dBN"
+            "1KdKbqyfG142u1HGTDOTYKLrhdYP15VyneT3fw9mcpPK_UFDTyXHimv_Wr43KOr8"
+            "2g7bAeV-IULKE72ZpTJyY6Kisz9KT_Fp-gKYXomxijKU0OxJx5PBde_lt8Qqkg3L"
+            "gdS3vH9kEPJ9aaB6xG9CD3N2ipVDNdUbdkHstEISPzV8gRsFwKDDt9M6-eVHSdB8"
+            "rO15WKXuyx_IiAVzbU6ULJtlh5YZx_XtOzjxSScvTEY33mFF1r0KC95JP4eJRMJb"
+            "_8F4oYKsdYboN-RY_5fJna0QRpG1_0vC4s2gKt3tBlOoydfrLZdxCeF2hrH3l-dk"
+            "_cTg22UOziEy57TdImolJ3pWClQzLyaT46xj6LHsk53c2_xaBoahVHYuYpI6_e9u"
+            "ylhpSO2Vz-9Fj0wFgSeLe4u9-gvzQrb2yS-oaoWG26D5WkzIiDOkSFFAv3lKYGkM"
+            "rdzKDhOHpccLxtgIV_KN3VC8wz9FUUbbscSdl2hIrAWxWUII6DRyYjoruG8B-U1U"
+            "X-_kFLGTgdqrpONdfB4RuLpx9oU64oj7O5SuENa7-1xnUtoWlgXK7RqUTSleg4Hc"
+            "5OBQalAAxtToy1oBk579WDZVGBcgQWgm5AZO_Op2fpZlbGonYijRLN-4_a6XfWUM"
+            "QndjdMT063SvzZ3gNNeLjMQ6uqp5uHMEByekswZrppSGsfzcjd973JsW9mupbIMZ"
+            "6MpStk3_mvY5HO25TFObDGI-guogx5qBHWtDVzqnLHRKneem7YTVo4UbeVO8nQEy"
+            "CtWktMhvEMocky1eK3wHRj4rYVPIkESA7YiNxouPakyA2kjaA55mpLADBo5t-If5"
+            "e1OaoTQF3H5Yz3gY_chGqgVo05atdK-7YtzBZsU_8yltibcw_wcwUWA8GW5y24B6"
+            "_qNGNzfBa2IZi6XPyAqwVQS63ksGMKskMG7pdZWH780QkjZUnLBuGkQtE4gMrPhG"
+            "MfquMtAeGT_LDjStZG-O5KXuHte6zwEVX-W8B7RvGco7xdRhGWTp6AG2OAWBX6sV"
+            "yHTt43_9eLDOEP9LuBVdZtuU_69oeTnPtqjs9s95JYY9UQu7SXdKdPgUKHmaFQBv"
+            "_bzYkrwJCmCYKKRnNJCQZ5KHV6VEh2fwQ_dm_2kM81DGH34i9sPQGmfERnK1zlzx"
+            "2QQWwvnYP-r9wQ-SxS-gCuRgy36dvaY9wg5dwCtJfQBk3zinZonmFYaQCaFTl0IJ"
+            "uXr_EC8P4uHw2ylo045x5p3-trS_1VPsbvJA0m6vzzbEITKpJuyr3ONOGpgMSAPH"
+            "Zbwp6_XN4sdJgITc09aRF6tb5sAJxIAXlVwoqOv0vUFJDI2Q1RqmMfS7fAFEhZ6g"
+            "Z-rweoDDBUhOGd2gIGOoaLY9QAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+            "AAAAAAAAAAAAAYSGyk";
+    static const char * const mldsa_jwk =
+					// ML-DSA-44 public key from RFC 9964 appendix A.1
+            "{\"kty\":\"AKP\","
+            "\"alg\":\"ML-DSA-44\","
+            "\"pub\":\""
+            "unH59k4RuutY-pxvu24U5h8YZD2rSVtHU5qRZsoBmBMcRPgmu9VuNOVdteXi1zNI"
+            "XjnqJg_GAAxepLqA00Vc3lO0bzRIKu39VFD8Lhuk8l0V-cFEJC-zm7UihxiQMMUE"
+            "mOFxe3x1ixkKZ0jqmqP3rKryx8tSbtcXyfea64QhT6XNje2SoMP6FViBDxLHBQo2"
+            "dwjRls0k5a-XSQSu2OTOiHLoaWsLe8pQ5FLNfTDqmkrawDEdZyxr3oSWJAsHQxRj"
+            "cIiVzZuvwxYy1zl2STiP2vy_fTBaPemkleynQzqPg7oPCyXEE8bjnJbrfWkbNNN8"
+            "438e6tHPIX4l7zTuzz98YPhLjt_d6EBdT4MldsYe-Y4KLyjaGHcAlTkk9oa5RhRw"
+            "W89T0z_t1DSO3dvfKLUGXh8gd1BD6Fz5MfgpF5NjoafnQEqDjsAAhrCXY4b-Y3yY"
+            "JEdX4_dp3dRGdHG_rWcPmgX4JG7lCnser4f8QGnDriqiAzJYEXeS8LzUngg_0bx0"
+            "lqv_KcyU5IaLISFO0xZSU5mmEPvdSoDnyAcV8pV44qhLtAvd29n0ehG259oRihtl"
+            "jTWeiu9V60a1N2tbZVl5mEqSK-6_xZvNYA1TCdzNctvweH24unV7U3wer9XA9Q6k"
+            "vJWDVJ4oKaQsKMrCSMlteBJMRxWbGK7ddUq6F7GdQw-3j2M-qdJvVKm9UPjY9rc1"
+            "lPgol25-oJxTu7nxGlbJUH-4m5pevAN6NyZ6lfhbjWTKlxkrEKZvQXs_Yf6cpXEw"
+            "pI_ZJeriq1UC1XHIpRkDwdOY9MH3an4RdDl2r9vGl_IwlKPNdh_5aF3jLgn7PCit"
+            "1FNJAwC8fIncAXgAlgcXIpRXdfJk4bBiO89GGccSyDh2EgXYdpG3XvNgGWy7npuS"
+            "oNTE7WIyblAk13UQuO4sdCbMIuriCdyfE73mvwj15xgb07RZRQtFGlFTmnFcIdZ9"
+            "0zDrWXDbANntv7KCKwNvoTuv64bY3HiGbj-NQ-U9eMylWVpvr4hrXcES8c9K3PqH"
+            "WADZC0iIOvlzFv4VBoc_wVflcOrL_SIoaNFCNBAZZq-2v5lAgpJTqVOtqJ_HVrao"
+            "SfcKy5g45p-qULunXj6Jwq21fobQiKubBKKOZwcJFyJD7F4ACKXOrz-HIvSHMCWW"
+            "_9dVrRuCpJw0s0aVFbRqopDNhu446nqb4_EDYQM1tTHMozPd_jKxRRD0sH75X8Zo"
+            "ToxFSpLBDbtdWcenxj-zBf6IGWfZnmaetjKEBYJWC7QDQx1A91pJVJCEgieCkoIf"
+            "TqkeQuePpIyu48g2FG3P1zjRF-kumhUTfSjo5qS0YiZQy0E1BMs6M11EvuxXRsHC"
+            "lLHoy5nLYI2Sj4zjVjYyxSHyPRPGGo9hwB34yWxzYNtPPGiqXS_dNCpi_zRZwRY4"
+            "lCGrQ-hYTEWIK1Dm5OlttvC4_eiQ1dv63NiGkLRJ5kJA3bICN0fzCDY-MBqnd1cW"
+            "n8YVBijVkgtaoascjL9EywDgJdeHnXK0eeOvUxHHhXJVkNqcibn8O4RQdpVU60TS"
+            "A-uiu675ytIjcBHC6kTv8A8pmkj_4oypPd-F92YIJC741swkYQoeIHj8rE-ThcMU"
+            "kF7KqC5VORbZTRp8HsZSqgiJcIPaouuxd1-8Rxrid3fXkE6p8bkrysPYoxWEJgh7"
+            "ZFsRCPDWX-yTeJwFN0PKFP1j0F6YtlLfK5wv-c4F8ZQHA_-yc_gODicy7KmWDZgb"
+            "TP07e7gEWzw4MFRrndjbDQ"
+            "\"}";
+    static const cups_jwa_t mldsa_algs[] =
+    {					// ML-DSA algorithms
+      CUPS_JWA_ML_DSA_44,
+      CUPS_JWA_ML_DSA_65,
+      CUPS_JWA_ML_DSA_87
+    };
+    static const char * const mldsa_names[] =
+    {					// ML-DSA algorithm names
+      "ML-DSA-44",
+      "ML-DSA-65",
+      "ML-DSA-87"
+    };
+
 
     testBegin("cupsJWTNew(NULL, NULL)");
     jwt = cupsJWTNew(NULL, NULL);
@@ -256,6 +359,72 @@ main(int  argc,				// I - Number of command-line arguments
 
     cupsJSONDelete(jwk);
     cupsJSONDelete(pubjwk);
+
+    for (i = 0; i < (int)(sizeof(mldsa_algs) / sizeof(mldsa_algs[0])); i ++)
+    {
+      testBegin("cupsJWTMakePrivateKey(%s)", mldsa_names[i]);
+      if ((jwk = cupsJWTMakePrivateKey(mldsa_algs[i])) == NULL)
+      {
+        // Older TLS libraries don't support ML-DSA...
+        if (cupsGetErrorString() && strstr(cupsGetErrorString(), "not supported"))
+	  testEndMessage(true, "skipped, %s", cupsGetErrorString());
+	else
+	  testEndMessage(false, "%s", cupsGetErrorString());
+	continue;
+      }
+      testEnd(true);
+
+      testBegin("cupsJWTMakePublicKey(%s)", mldsa_names[i]);
+      pubjwk = cupsJWTMakePublicKey(jwk);
+      testEnd(pubjwk != NULL && cupsJSONFind(pubjwk, "pub") != NULL && cupsJSONFind(pubjwk, "priv") == NULL);
+
+      testBegin("cupsJWTSign(%s)", mldsa_names[i]);
+      testEnd(cupsJWTSign(jwt, mldsa_algs[i], jwk));
+
+      testBegin("cupsJWTHasValidSignature(%s)", mldsa_names[i]);
+      testEnd(cupsJWTHasValidSignature(jwt, pubjwk));
+
+      testBegin("cupsJWTExport/ImportString(%s)", mldsa_names[i]);
+      if ((s = cupsJWTExportString(jwt, CUPS_JWS_FORMAT_COMPACT)) != NULL)
+      {
+        cups_jwt_t *jwt2 = cupsJWTImportString(s, CUPS_JWS_FORMAT_COMPACT);
+					// Imported copy
+
+        testEnd(jwt2 != NULL && cupsJWTGetAlgorithm(jwt2) == mldsa_algs[i] && cupsJWTHasValidSignature(jwt2, pubjwk));
+        cupsJWTDelete(jwt2);
+        free(s);
+      }
+      else
+      {
+        testEndMessage(false, "%s", cupsGetErrorString());
+      }
+
+      testBegin("cupsJWTHasValidSignature(%s, changed claim)", mldsa_names[i]);
+      cupsJWTSetClaimString(jwt, CUPS_JWT_SUB, "jane.user");
+      testEnd(!cupsJWTHasValidSignature(jwt, pubjwk));
+      cupsJWTSetClaimString(jwt, CUPS_JWT_SUB, "joe.user");
+
+      testBegin("cupsJWTSign(%s, public key)", mldsa_names[i]);
+      testEnd(!cupsJWTSign(jwt, mldsa_algs[i], pubjwk));
+
+      testBegin("cupsJWTSign(%s, wrong algorithm)", mldsa_names[i]);
+      testEnd(!cupsJWTSign(jwt, mldsa_algs[(i + 1) % 3], jwk));
+
+      cupsJSONDelete(jwk);
+      cupsJSONDelete(pubjwk);
+
+      if (mldsa_algs[i] == CUPS_JWA_ML_DSA_44)
+      {
+        cups_jwt_t *jwt2 = cupsJWTImportString(mldsa_jwt, CUPS_JWS_FORMAT_COMPACT);
+					// Example JWT
+
+        testBegin("cupsJWTHasValidSignature(RFC 9964 ML-DSA-44 key)");
+        jwk = cupsJSONImportString(mldsa_jwk);
+        testEnd(jwt2 != NULL && jwk != NULL && cupsJWTHasValidSignature(jwt2, jwk));
+        cupsJSONDelete(jwk);
+        cupsJWTDelete(jwt2);
+      }
+    }
 
     testBegin("cupsJWTDelete()");
     cupsJWTDelete(jwt);
