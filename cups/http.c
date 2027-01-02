@@ -1976,6 +1976,13 @@ httpRead(http_t *http,			// I - HTTP connection
         httpGets(http, len, sizeof(len));
       }
     }
+    else
+    {
+      // Unexpected EOF or read error while chunk/content data remains...
+      if (bytes == 0 && !http->error)
+        http->error = EPIPE;
+      return (-1);
+    }
   }
 
   if ((http->coding == _HTTP_CODING_IDENTITY ||
